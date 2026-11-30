@@ -143,6 +143,13 @@
 - **正确做法**：把「版本 + 门开关 + 三条阈值 + 测量边长 + 置信度门 + 裁剪外扩」拼成指纹存进 `pipeline_signature`，命中要求指纹完全一致；列为 NULL（加指纹前的旧行）一律当失效重算。回归测试写两条：切换开关、抬高阈值，都必须重算。
 - **通用教训**：**凡是缓存/幂等命中判断，都要能回答「哪些输入变了结论就该变」**；把答案做成一个指纹列，而不是逐个 `if` 追加条件 —— 加参数时忘记同步，正是这类 bug 的温床。
 
+### 6.5 领域对象的属性名不一定是表的列名（P38）
+
+- **现象**：写账号级删除时按 `CameraRow.device_id` 查摄像头设备号，运行时 `AttributeError: type object 'CameraRow' has no attribute 'device_id'`。
+- **根因**：`camera.device_id` 是 `domain/camera.py` 里 `Camera` 的**派生属性**（`camera_device_id(id)` → `"camera-<id>"`），表里只有 `id`。业务层看到 `camera.device_id` 用得很顺，就误以为它是一列。
+- **正确做法**：写跨表 `select` / `delete` 之前先看 `infra/tables.py` 的真实列；派生值一律调 domain 里的函数（`camera_device_id`）算，不要在仓储里手拼字符串。同类还有 `pet-<id>`（拍照查验的虚拟设备号），也应抽成常量而不是散落字面量。
+- **自查**：新增任何 `select(X.y)` 时，先在 `tables.py` 里 grep 一遍 `y` 是否真是列。
+
 ---
 
 ## 7. 模型与训练（踩过 3 次）
