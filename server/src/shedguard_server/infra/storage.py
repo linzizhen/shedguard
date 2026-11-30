@@ -15,6 +15,11 @@ class LocalStorage:
     def __init__(self, data_root: Path) -> None:
         self._root = data_root
 
+    @property
+    def root(self) -> Path:
+        """数据根目录；账号导出这类「要写临时包」的场景需要它。"""
+        return self._root
+
     def resolve(self, rel_path: str) -> Path:
         """把相对路径解析为绝对路径，并确保不逃出数据根目录。"""
         candidate = (self._root / rel_path).resolve()
