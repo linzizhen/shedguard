@@ -118,7 +118,7 @@
 
 ---
 
-## 6. 后端与数据模型（踩过 3 次，都是真 bug）
+## 6. 后端与数据模型（踩过 4 次，都是真 bug）
 
 ### 6.1 按 owner 过滤时丢掉 `pet_id IS NULL` 的设备级提醒
 
@@ -135,6 +135,20 @@
 ### 6.3 推送被禁用时被误记成 `failed`
 
 - **正确做法**：`deliver` 里对 `PushStatus.SKIPPED` 直接 `continue`；无 token 的目标也跳过（不记失败）。
+
+### 6.4 缓存键没覆盖「影响结果的参数」，改配置后旧结论被原样返回
+
+- **现象**（P35 审查抓到）：开着输入质量门把一张糊图判成 `unknown/too_blurry`，关掉质量门、再拍**同一张照片**，接口仍返回「这张有点糊」「先重拍」。
+- **根因**：`SheddingService.analyze` 命中缓存只比 `state_version` 与 `classifier_name`，而质量门的开关与三条阈值同样改变结论；`ingest` 又按 SHA-256 去重，同一张图永远复用同一个 `image_id`。
+- **正确做法**：把「版本 + 门开关 + 三条阈值 + 测量边长 + 置信度门 + 裁剪外扩」拼成指纹存进 `pipeline_signature`，命中要求指纹完全一致；列为 NULL（加指纹前的旧行）一律当失效重算。回归测试写两条：切换开关、抬高阈值，都必须重算。
+- **通用教训**：**凡是缓存/幂等命中判断，都要能回答「哪些输入变了结论就该变」**；把答案做成一个指纹列，而不是逐个 `if` 追加条件 —— 加参数时忘记同步，正是这类 bug 的温床。
+
+### 6.5 领域对象的属性名不一定是表的列名（P38）
+
+- **现象**：写账号级删除时按 `CameraRow.device_id` 查摄像头设备号，运行时 `AttributeError: type object 'CameraRow' has no attribute 'device_id'`。
+- **根因**：`camera.device_id` 是 `domain/camera.py` 里 `Camera` 的**派生属性**（`camera_device_id(id)` → `"camera-<id>"`），表里只有 `id`。业务层看到 `camera.device_id` 用得很顺，就误以为它是一列。
+- **正确做法**：写跨表 `select` / `delete` 之前先看 `infra/tables.py` 的真实列；派生值一律调 domain 里的函数（`camera_device_id`）算，不要在仓储里手拼字符串。同类还有 `pet-<id>`（拍照查验的虚拟设备号），也应抽成常量而不是散落字面量。
+- **自查**：新增任何 `select(X.y)` 时，先在 `tables.py` 里 grep 一遍 `y` 是否真是列。
 
 ---
 
@@ -184,6 +198,49 @@
 
 - **正确做法**：起一次 `$env:CI=1; npx expo start --web` 让它生成 `.expo/types/router.d.ts` 再 typecheck。
 
+### 8.7 react-native-web 的 `Switch` 开启态滑块不听 `thumbColor`
+
+- **现象**：纸感配色里开关打开后，轨道是近黑没错，但**滑块是青色 `#009688`**，在一片黑白里非常刺眼。
+- **根因**（`app/node_modules/react-native-web/dist/exports/Switch/index.js`）：
+  ```js
+  var thumbCurrentColor = value
+    ? activeThumbColor ?? defaultActiveThumbColor   // #009688
+    : thumbColor ?? defaultThumbColor;
+  ```
+  `thumbColor` **只在关闭态生效**；开启态只认 `activeThumbColor`，而 `activeThumbColor` 不在 RN 的类型定义里，所以 ts 也拦不住。
+- **正确做法**：收进 `components/ui.tsx` 的 `Toggle`，在 web 上补 `activeThumbColor`（用 `as unknown as SwitchProps` 绕过类型），**页面里不要直接用 RN 的 `Switch`**——各页各写一遍必漏一处。
+
+### 8.8 组件自带的间距会和容器的 `gap` 叠加（P37）
+
+- **现象**：想让「两件不同的事」之间隔 40，于是给 `Group` 写 `marginTop: 40`；结果实际是 **64**——因为 `Screen` 的 `contentContainerStyle` 已经有 `gap: 24`，两者叠在一起。
+- **根因**：RN 的 `gap` 与子元素的 `margin` 是两套机制，同时生效。设计时只算了一边。
+- **正确做法**：定间距时先确认「这个组件在哪些容器里出现」；`Group` 现在只加 `marginTop: 16`，与 `Screen` 的 24 叠成 40。**如果需要组件在任何容器里都精确 40，就得让容器不再加 gap（例如自建 `stack` 容器并统一用它）**。
+- **自查**：改完量一下截图里两个组的实际像素距离，不要只信代码里的数字。
+
+### 8.9 并行改「组件层 + 页面」时，中途 `tsc` 变红是预期的
+
+- **现象**：三个子代理分别改首页 / 记录 / 我的，同时主 agent 在改 `ui.tsx` 新增 `Note`/`Hint`/`Group`。子代理跑 `tsc` 时看到一堆「`Note` 不存在」「`styles.pageHead` 不存在」的报错，一度以为是自己的问题。
+- **根因**：并行编辑的中间态——页面引用了还没落盘的组件，或同一文件正被另一路写。
+- **正确做法**：①先把共享层（令牌 / 组件）**落盘并自查通过**，再并行放页面；②并行期间报错只认「自己负责的那个文件」的行，别去动别人的文件；③**最终以主 agent 在全量工作区上跑的一次 `tsc` / `eslint` 为准**，子代理的单次红不算失败。
+- **自查**：子代理汇报里如果出现「TSC=2，报错全在另一个文件」，先核对是不是并行中间态，不要急着回滚或「顺手修」。
+
+---
+
+## 8.5 测试图的构造：连续两次条件赋值会把刚改过的值再吃掉
+
+- **现象**：写质量门的「暗图」用例时，想把亮暗棋盘格（230 / 40）整体压暗，写成两行：
+  ```python
+  pixels[pixels > 100] = 60     # 230 -> 60
+  pixels[pixels <= 100] = 0     # 40 -> 0，但刚设的 60 也满足 <=100，一起归零
+  ```
+  结果得到一张**全黑图**（拉普拉斯方差 0），断言 `too_dark` 一直拿到 `too_blurry`，排查了半天还怀疑是坐标/裁剪问题。
+- **根因**：numpy 的布尔索引是**原地顺序执行**，第二条的判断基于第一条改完的结果。
+- **正确做法**：用 `np.where` 一次算出目标值，或先取原始数组做掩码：
+  ```python
+  pixels = np.where(checker() > 100, 60, 0).astype(np.uint8)
+  ```
+- **附带经验**：测某一项判据时，要确保其他判据都明显通过。压暗会同时砍对比度（清晰度），所以「暗图用例」必须保留强边缘（如 0/60 棋盘），否则先被清晰度门拦下，测的就不是想测的那条门了。同理，测「过曝」时亮格不能占掉一半以上，否则清晰度也会掉。
+
 ---
 
 ## 9. 依赖与 CI（踩过 1 次，影响最大）
@@ -196,13 +253,51 @@
 
 ---
 
-## 10. 仓库卫生（踩过 1 次）
+## 10. 仓库卫生与脚本（踩过 5 次）
 
 ### 10.1 `.gitignore` 的 `*.png` 把 App 图标挡在仓库外
 
 - **现象**：克隆后 App 缺图标，`git status` 却显示干净。
 - **正确做法**：加例外 `!app/assets/` + `!app/assets/**`，并用 `git check-ignore -v <path>` 逐项确认。
 - **教训**：**宽泛的通配规则必须配例外并实测**，否则「本地看着正常、克隆后坏掉」。
+
+### 10.2 `.cmd` / `.ps1` 里的中文会让脚本直接跑不起来
+
+- **现象**：`scripts\gitflow.cmd` 第一行注释带中文，执行时报 `'…' is not recognized as an internal or external command`；`gitflow.ps1` 被 Windows PowerShell 5.1 按 GBK 读取，中文串变乱码后触发语法错误（`Unexpected token`）。
+- **根因**：`cmd.exe` 按系统 ANSI 代码页解析批处理；Windows PowerShell 5.1 读取无 BOM 的 UTF-8 脚本时也按 ANSI 解码。
+- **正确做法**：`.cmd` 只写 ASCII；`.ps1` 保存为 **UTF-8 带 BOM**；对外再套一个 ASCII 的 `.cmd` 包装（`powershell -NoProfile -ExecutionPolicy Bypass -File ...`），这样没有 `pwsh` 的机器也能用。
+- **自查**：新建脚本后立刻实跑一次最小命令（如 `status`），不要只做语法检查。
+
+### 10.3 PowerShell 会吞掉传给函数的单字母选项
+
+- **现象**：`Invoke-Git branch -d $branch` 执行时 `-d` 消失，git 收到 `git branch feature/x`，报 `fatal: a branch named 'feature/x' already exists`；同一脚本里 `switch -c`、`merge -m`、`tag -a`、`push -u`、`branch -vv` 都有同样风险。
+- **根因**：PowerShell 用自己的参数解析规则处理 `名字 函数 -x` 形式，单字母被当成函数参数名，未透传给 `$Args`。
+- **正确做法**：调用 native 程序时**一律写长选项**：`--delete`、`--create`、`--message`、`--annotate`、`--set-upstream`、`--verbose`。
+- **顺带**：`& git rev-parse --verify --quiet ref | Out-Null; if ($LASTEXITCODE -eq 0)` 在管道里不可靠，判断远端分支改用 `git show-ref --verify --quiet refs/remotes/origin/<branch>`，并把 `$LASTEXITCODE` 立刻存进变量。
+- **自查**：脚本改完必须跑一遍完整动作（如 `feature-start` + `feature-finish` 全流程），不要只看 `status`。
+
+### 10.4 合并后删不掉 feature 分支：远端还留着旧提交
+
+- **现象**：`feature-finish` 里 `git branch --delete feature/x` 报 `error: the branch 'feature/x' is not fully merged`（并提示 not yet merged to `refs/remotes/origin/feature/x`），脚本中途退出失败——此时**合并已经完成**，只是推送和清理没做完。
+- **根因**：feature 分支推过远端，之后又加了本地提交；`git branch -d` 会拿「分支的上游」当安全基准，而远端上游停在旧提交，故拒绝删除。我们真正的安全基准是「已合并进 develop」。
+- **正确做法**：`feature-finish` / `release-finish` / `hotfix-finish` 里删分支一律用 `git branch --delete --force`（合并到 develop 这一步已经保证了安全性），并在失败后手工补 `git push --set-upstream origin develop`。
+- **顺带**：远端 feature 分支要显式删（`git push origin --delete feature/x`），脚本不会自动清理。
+- **自查**：`git branch -vv` 里 develop 应显示 `[origin/develop]` 且不落后；本地不应残留已合并的 feature 分支。
+
+### 10.5 `Start-Process` 在本机起不来任何子进程（环境变量大小写重名）
+
+- **现象**：`Start-Process cloudflared.exe -ArgumentList '--version'` 抛 `已添加项。字典中的关键字:“https_proxy”所添加的关键字:“HTTPS_PROXY”`，连 `--version` 都跑不出来；同一条命令在别人的机器上正常。
+- **根因**：本机环境里同时存在 `HTTPS_PROXY` 与 `https_proxy`、`NO_PROXY` 与 `no_proxy`。`Start-Process` 把 `$env:` 复制进新进程时用大小写敏感的比较，撞名即抛异常。
+- **正确做法**：后台起进程一律走 `scripts/spawn_bg.py`（`subprocess.Popen` + `creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP`，参数 `--cwd/--out/--err/--env K=V/-- <command…>`，stdout 末行打印 PID），`scripts/tunnel-lib.ps1` 的 `Start-Detached` 就是它的封装。**不要**用 `Start-Process` 起长驻进程。
+- **顺带**：`Invoke-WebRequest` / `Invoke-RestMethod` 对本机 HTTP 端口会报「无法连接到远程服务器」而 Python `urllib` 同时刻正常——验 HTTP 一律用 venv 的 python 写探针，探针里设 `$env:PYTHONIOENCODING='utf-8'`。
+- **自查**：新脚本先实跑一次最小动作（`-SkipTunnel` 起服务、`tunnel.ps1 -Port` 拿网址），确认进程真的起来了（`Get-Process`）再往下写。
+
+### 10.6 新增兜底路由后，老测试可能被「本地构建过前端」影响
+
+- **现象**：给服务端加静态托管后，`tests/integration/test_health.py::test_unknown_path_uses_error_envelope` 突然失败：期望 JSON 404，实际 200 返回了 `index.html`。CI 上是绿的，只有本地构建过 `app/dist` 才红。
+- **根因**：托管目录默认「留空则探测仓库内 `app/dist`」，测试没显式指定 `web_dir`，于是读到了工作区里的真实构建产物。
+- **正确做法**：涉及「默认探测」的测试必须显式钉住配置（`web_dir=str(workdir / "no-web")`），让测试结果与工作区状态无关。
+- **教训**：**任何「留空则去猜」的默认值，测试里都要显式覆盖**；否则「本地能过」与「干净克隆能过」是两件事。
 
 ---
 

@@ -1,6 +1,8 @@
 /**
- * 首页 = 拍照查验。只有一个动作：拍一张。
- * 不选宠物（只有一只时）、不显示置信度；结论用一句人话。
+ * 首页 = 拍照查验。纸感极简（P34）。
+ *
+ * 只有一个主动作：拍一张。不选宠物（只有一只时）、不显示置信度；结论用一句人话。
+ * 视觉：纸底 + 近黑实心圆快门 + 1px 纸线分层，不用卡片边框与阴影。
  */
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useMutation } from '@tanstack/react-query';
@@ -8,14 +10,29 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Card, EmptyState, PageHeader, PrimaryButton, Screen, SecondaryButton } from '@/components/ui';
+import {
+  Badge,
+  BrandBar,
+  Divider,
+  EmptyState,
+  Group,
+  Hint,
+  IconButton,
+  Marker,
+  Note,
+  PageHeader,
+  PrimaryButton,
+  Screen,
+  TextLink,
+} from '@/components/ui';
+import { useAlerts } from '@/hooks/useAlerts';
 import { usePets } from '@/hooks/usePets';
 import { usePortraitToday } from '@/hooks/usePortraits';
 import { checkPhoto, pickCheckPhoto, takeCheckPhoto } from '@/hooks/useShed';
 import { portraitUrl } from '@/lib/auth';
-import { resultCopy } from '@/lib/resultCopy';
+import { alertTitle, resultCopy } from '@/lib/resultCopy';
 import { useServerUrl } from '@/lib/serverUrl';
-import { clayPress, clayShadow, colors, radius } from '@/lib/theme';
+import { clayPress, colors, hairline, radius, shadow, space, type } from '@/lib/theme';
 import type { CheckPhotoResult, Pet, ShedState } from '@/lib/types';
 
 /** 详情折叠区里的状态名（给好奇的人看，主流程不出现） */
@@ -26,12 +43,37 @@ const DETAIL_LABEL: Record<ShedState, string> = {
   unknown: '看不清',
 };
 
-const TONE_COLOR: Record<string, string> = {
-  shedding: colors.accent,
-  wait: colors.warning,
-  good: colors.success,
-  unclear: colors.mutedForeground,
+const TONE_BADGE: Record<string, 'accent' | 'warning' | 'success' | 'neutral'> = {
+  shedding: 'accent',
+  wait: 'warning',
+  good: 'success',
+  unclear: 'neutral',
 };
+
+const TONE_LABEL: Record<string, string> = {
+  shedding: '正在蜕皮',
+  wait: '快蜕皮了',
+  good: '状态正常',
+  // 徽标要能配上四条质量原因（太糊/太暗/过曝/没找到守宫），所以不能写「没看清」——
+  // 「没找到守宫」+「没看清」会自相矛盾，用中性的「先重拍」。
+  unclear: '先重拍',
+};
+
+/** 把 ISO 时间转成「今天 08:24 / 11月18日 08:24」 */
+function shortMoment(iso: string | null): string {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const now = new Date();
+  const sameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+  const hh = `${date.getHours()}`.padStart(2, '0');
+  const mm = `${date.getMinutes()}`.padStart(2, '0');
+  if (sameDay) return `今天 ${hh}:${mm}`;
+  return `${date.getMonth() + 1}月${date.getDate()}日 ${hh}:${mm}`;
+}
 
 export default function HomeScreen() {
   const serverUrl = useServerUrl();
@@ -49,7 +91,16 @@ export default function HomeScreen() {
       setShowDetail(false);
     },
     onError: (error: Error) => {
-      setErrorText('这张没传上去。检查一下网络，或者靠近一点再拍一张。');
+      const message = error.message ?? '';
+      if (message.includes('太大') || message.includes('PAYLOAD_TOO_LARGE')) {
+        setErrorText('这张照片太大了。换一张小一点的，或者用手机自带编辑器裁一下再试。');
+      } else if (message.includes('格式') || message.includes('UNSUPPORTED_MEDIA_TYPE')) {
+        setErrorText('这个格式看不了。换成 JPG 或 PNG 再试一次。');
+      } else if (message.includes('无法连接') || message.includes('网络')) {
+        setErrorText('连不上服务端。确认地址没填错，网络是通的。');
+      } else {
+        setErrorText('这张没传上去。再试一次，或者换一张。');
+      }
       if (__DEV__) console.warn(error.message);
     },
   });
@@ -62,6 +113,9 @@ export default function HomeScreen() {
   const portraitQuery = usePortraitToday(activePetId);
   const todayShot = portraitQuery.data?.items[0] ?? null;
 
+  const alertsQuery = useAlerts({ petId: activePetId });
+  const latestAlert = alertsQuery.data?.items.find((a) => a.read_at_utc === null) ?? null;
+
   async function shoot(source: 'camera' | 'library') {
     if (!activePetId) return;
     const uri = source === 'camera' ? await takeCheckPhoto() : await pickCheckPhoto();
@@ -72,14 +126,12 @@ export default function HomeScreen() {
   if (serverUrl === '') {
     return (
       <Screen>
+        <BrandBar />
         <PageHeader title="拍照" subtitle="拍一张它身上发白的地方" />
-        <Card>
-          <EmptyState
-            icon="cloud-offline"
-            title="App 还没连上电脑"
-            subtitle="在「我的 → 高级设置」里填入电脑地址，或者重新打开首次引导。"
-          />
-        </Card>
+        <EmptyState
+          title="还没连上服务端"
+          subtitle="在「我的 → 高级设置」里填入地址，或者重新打开首次引导。"
+        />
         <PrimaryButton title="去填地址" onPress={() => router.replace('/welcome')} />
       </Screen>
     );
@@ -88,10 +140,9 @@ export default function HomeScreen() {
   if (petsQuery.isLoading) {
     return (
       <Screen>
+        <BrandBar />
         <PageHeader title="拍照" subtitle="拍一张它身上发白的地方" />
-        <Card>
-          <EmptyState icon="hourglass" title="准备中…" />
-        </Card>
+        <EmptyState title="准备中…" />
       </Screen>
     );
   }
@@ -99,97 +150,114 @@ export default function HomeScreen() {
   if (pets.length === 0) {
     return (
       <Screen>
+        <BrandBar />
         <PageHeader title="拍照" subtitle="拍一张它身上发白的地方" />
-        <Card style={{ gap: 12 }}>
-          <EmptyState icon="paw" title="还没有你的守宫" subtitle="先花 10 秒建个档案，就能开始拍了" />
-          <PrimaryButton title="创建档案" onPress={() => router.push('/pet/new')} />
-        </Card>
+        <EmptyState title="还没有你的守宫" subtitle="先花 10 秒建个档案，就能开始拍了" />
+        <PrimaryButton title="创建档案" onPress={() => router.push('/pet/new')} />
       </Screen>
     );
   }
 
-  const copy = lastResult ? resultCopy(lastResult.state) : null;
+  const copy = lastResult ? resultCopy(lastResult.state, lastResult.quality_reason) : null;
   const busy = checkMutation.isPending;
 
   return (
     <Screen>
-      <PageHeader title="拍照" subtitle={activePet ? `正在给 ${activePet.name} 看皮肤` : '拍一张它身上发白的地方'} />
+      <BrandBar
+        right={
+          <Pressable
+            onPress={() => router.push('/settings')}
+            accessibilityRole="button"
+            accessibilityLabel="打开我的"
+            hitSlop={8}
+          >
+            <View style={styles.avatar}>
+              <Ionicons name="person" size={15} color={colors.mutedForeground} />
+            </View>
+          </Pressable>
+        }
+      />
+
+      <View style={styles.pageHead}>
+        <Text style={styles.pageTitle}>今天看一眼</Text>
+        <Note style={styles.pageSubtitle}>
+          {activePet
+            ? `${activePet.name}的皮肤有没有发白，拍一张就知道。`
+            : '它的皮肤有没有发白，拍一张就知道。'}
+        </Note>
+      </View>
 
       {pets.length > 1 ? (
-        <View style={styles.chips}>
-          {pets.map((pet) => {
-            const active = pet.id === activePetId;
-            return (
-              <Pressable
-                key={pet.id}
-                onPress={() => setSelectedPetId(pet.id)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                style={[styles.chip, active && styles.chipActive]}
-              >
-                <Text style={[styles.chipText, active && styles.chipTextActive]}>{pet.name}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        <Group>
+          <View style={styles.chips}>
+            {pets.map((pet) => {
+              const active = pet.id === activePetId;
+              return (
+                <Pressable
+                  key={pet.id}
+                  onPress={() => setSelectedPetId(pet.id)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  style={[styles.chip, active && styles.chipActive]}
+                >
+                  <Text style={[styles.chipText, active && styles.chipTextActive]}>{pet.name}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </Group>
       ) : null}
 
-      {todayShot ? (
-        <Pressable
-          onPress={() =>
-            router.push({ pathname: '/portrait/[id]', params: { id: todayShot.id } })
-          }
-          accessibilityRole="button"
-          accessibilityLabel="查看今天的萌照"
-          style={({ pressed }) => [pressed && clayPress]}
-        >
-          <Card style={styles.portraitCard}>
-            <Image source={{ uri: portraitUrl(todayShot.id) }} style={styles.portraitThumb} />
-            <View style={styles.portraitText}>
-              <Text style={styles.portraitTitle}>今天的萌照</Text>
-              <Text style={styles.portraitHint}>点开看看，不满意可以换一张</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={20} color={colors.mutedForeground} />
-          </Card>
-        </Pressable>
-      ) : null}
+      <View style={styles.shutterBlock}>
+        <Hint style={styles.shutterHint}>
+          {busy ? '正在看照片…（大约 3 秒）' : '对准它、靠近一点，光线亮一点更准'}
+        </Hint>
 
-      <View style={styles.shutterWrap}>
         <Pressable
           onPress={() => void shoot('camera')}
           disabled={busy}
           accessibilityRole="button"
           accessibilityLabel="拍一张照片"
-          style={({ pressed }) => [styles.shutter, busy && styles.shutterBusy, pressed && clayPress]}
+          style={({ pressed }) => [styles.shutter, busy && styles.busy, pressed && clayPress]}
         >
-          <Ionicons name="camera" size={56} color="#FFFFFF" />
-          <Text style={styles.shutterText}>{busy ? '正在看…' : '拍张照'}</Text>
+          <Ionicons name="camera-outline" size={32} color={colors.onPrimary} />
+          <Text style={styles.shutterText}>{busy ? '正在看…' : '拍照'}</Text>
         </Pressable>
-        <Text style={styles.shutterHint}>
-          {busy ? '正在看照片…（大约 3 秒）' : '把手机对准它，尽量靠近、光线亮一点'}
-        </Text>
+
+        <View style={styles.actionRow}>
+          <IconButton icon="image-outline" title="从相册选" onPress={() => void shoot('library')} />
+          <IconButton
+            icon="videocam-outline"
+            title="接摄像头"
+            onPress={() => router.push('/cameras')}
+          />
+        </View>
       </View>
 
-      <SecondaryButton title="从相册选一张" onPress={() => void shoot('library')} disabled={busy} />
-
       {errorText ? (
-        <Card>
+        <View style={styles.errorBox}>
+          <Marker tone="danger" />
           <Text style={styles.errorText}>{errorText}</Text>
-        </Card>
+        </View>
       ) : null}
 
       {lastResult && copy ? (
-        <Card style={styles.resultCard}>
-          <View style={[styles.resultBadge, { backgroundColor: TONE_COLOR[copy.tone] }]}>
-            <Ionicons name={copy.emojiIcon} size={18} color="#FFFFFF" />
-            <Text style={styles.resultBadgeText}>结果</Text>
+        <View style={styles.resultBlock}>
+          <Divider />
+          <View style={styles.resultTop}>
+            <Text style={styles.eyebrow}>这一次</Text>
+            <Badge
+              label={TONE_LABEL[copy.tone] ?? '结果'}
+              tone={TONE_BADGE[copy.tone] ?? 'neutral'}
+            />
           </View>
-
           <Text style={styles.headline}>{copy.headline}</Text>
-          <Text style={styles.advice}>{copy.advice}</Text>
+          <Note>{copy.advice}</Note>
 
-          <PrimaryButton title="再拍一张" onPress={() => void shoot('camera')} disabled={busy} />
-          <SecondaryButton title="记到蜕皮记录" onPress={() => router.push('/log')} />
+          <View style={styles.resultActions}>
+            <PrimaryButton title="再拍一张" onPress={() => void shoot('camera')} disabled={busy} />
+            <IconButton icon="bookmark-outline" title="记到记录" onPress={() => router.push('/log')} />
+          </View>
 
           <Pressable
             onPress={() => setShowDetail((v) => !v)}
@@ -199,6 +267,11 @@ export default function HomeScreen() {
             <Text style={styles.detailToggleText}>
               {showDetail ? '收起细节' : '看看更多细节'}
             </Text>
+            <Ionicons
+              name={showDetail ? 'chevron-up' : 'chevron-down'}
+              size={13}
+              color={colors.faintForeground}
+            />
           </Pressable>
 
           {showDetail ? (
@@ -213,165 +286,241 @@ export default function HomeScreen() {
                 ? Object.entries(lastResult.probabilities)
                     .sort((a, b) => b[1] - a[1])
                     .map(([key, value]) => (
-                      <Text key={key} style={styles.detailLine}>
+                      <Hint key={key}>
                         {DETAIL_LABEL[key as ShedState] ?? key}：{Math.round(value * 100)}%
-                      </Text>
+                      </Hint>
                     ))
                 : null}
-              <Text style={styles.detailNote}>
-                这些数字仅供了解，不影响上面那句结论。
-              </Text>
+              <Text style={styles.detailNote}>这些数字仅供了解，不影响上面那句结论。</Text>
             </View>
           ) : null}
-        </Card>
+        </View>
       ) : null}
+
+      {todayShot ? (
+        <Pressable
+          onPress={() => router.push({ pathname: '/portrait/[id]', params: { id: todayShot.id } })}
+          accessibilityRole="button"
+          accessibilityLabel="查看今天的萌照"
+          style={({ pressed }) => [styles.portraitRow, pressed && clayPress]}
+        >
+          <Image source={{ uri: portraitUrl(todayShot.id) }} style={styles.portraitThumb} />
+          <View style={styles.portraitText}>
+            <Text style={styles.portraitTitle}>今天的萌照</Text>
+            <Hint>点开看看，不满意可以换一张</Hint>
+          </View>
+          <Ionicons name="chevron-forward" size={17} color={colors.ghostForeground} />
+        </Pressable>
+      ) : null}
+
+      <Group>
+        <View style={styles.sectionHead}>
+          <Text style={styles.eyebrow}>上一次</Text>
+          <TextLink title="全部记录" onPress={() => router.push('/log')} />
+        </View>
+
+        {latestAlert ? (
+          <View style={styles.lastBlock}>
+            <View style={styles.lastTitleRow}>
+              <Marker />
+              <Text style={styles.lastTitle}>
+                {alertTitle(latestAlert.kind, activePet?.name ?? null)}
+              </Text>
+            </View>
+            <Note>
+              {latestAlert.kind === 'shedding_detected'
+                ? '记得把水盆加满，保持湿润。别去帮它撕。'
+                : '点开看看具体情况。'}
+            </Note>
+            <Text style={styles.lastTime}>{shortMoment(latestAlert.created_at_utc)}</Text>
+          </View>
+        ) : (
+          <Hint>还没有提醒。拍一张，或者接上摄像头让它自己盯着。</Hint>
+        )}
+      </Group>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  portraitCard: {
-    flexDirection: 'row',
+  avatar: {
+    width: 34,
+    height: 34,
+    borderRadius: radius.pill,
+    backgroundColor: colors.primarySoft,
     alignItems: 'center',
-    gap: 12,
-    padding: 10,
+    justifyContent: 'center',
   },
-  portraitThumb: {
-    width: 72,
-    height: 72,
-    borderRadius: radius.md,
-    backgroundColor: colors.background,
+  pageHead: {
+    marginTop: space.lg,
+    gap: space.tight,
   },
-  portraitText: {
-    flex: 1,
-    gap: 4,
-  },
-  portraitTitle: {
-    fontSize: 17,
-    fontWeight: '800',
+  pageTitle: {
+    ...type.display,
     color: colors.foreground,
   },
-  portraitHint: {
-    fontSize: 13,
-    color: colors.mutedForeground,
+  pageSubtitle: {
+    maxWidth: 320,
   },
   chips: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: space.sm,
   },
   chip: {
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    minHeight: 44,
+    paddingHorizontal: space.lg,
+    minHeight: 38,
     justifyContent: 'center',
-    borderRadius: radius.md,
-    borderWidth: 2,
+    borderRadius: radius.pill,
+    borderWidth: hairline,
     borderColor: colors.border,
-    backgroundColor: colors.card,
   },
   chipActive: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primaryDark,
+    backgroundColor: colors.foreground,
+    borderColor: colors.foreground,
   },
   chipText: {
-    fontSize: 15,
-    fontWeight: '700',
+    ...type.caption,
+    fontWeight: '600',
     color: colors.mutedForeground,
   },
   chipTextActive: {
-    color: '#FFFFFF',
+    color: colors.onPrimary,
   },
-  shutterWrap: {
+  shutterBlock: {
     alignItems: 'center',
-    gap: 14,
-    marginTop: 8,
+    gap: space.xxxl,
+    paddingTop: space.xxxl,
+    paddingBottom: space.xxxl,
   },
   shutter: {
-    width: 200,
-    height: 200,
-    borderRadius: 100,
-    backgroundColor: colors.primary,
-    borderWidth: 5,
-    borderColor: colors.primaryDark,
+    width: 172,
+    height: 172,
+    borderRadius: radius.pill,
+    backgroundColor: colors.foreground,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    ...clayShadow,
+    gap: space.sm,
+    ...shadow.raised,
   },
-  shutterBusy: {
+  busy: {
     opacity: 0.7,
   },
   shutterText: {
-    color: '#FFFFFF',
-    fontSize: 20,
-    fontWeight: '800',
+    ...type.button,
+    color: colors.onPrimary,
+    letterSpacing: 1.6,
   },
   shutterHint: {
-    fontSize: 14,
-    color: colors.mutedForeground,
     textAlign: 'center',
-    paddingHorizontal: 24,
-    lineHeight: 21,
+  },
+  actionRow: {
+    flexDirection: 'row',
+    gap: space.sm,
+    alignSelf: 'stretch',
+  },
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: space.md,
+    backgroundColor: colors.destructiveSoft,
+    borderRadius: radius.lg,
+    padding: space.lg,
   },
   errorText: {
-    fontSize: 15,
-    lineHeight: 22,
+    ...type.note,
+    flex: 1,
     color: colors.destructive,
   },
-  resultCard: {
-    gap: 12,
+  resultBlock: {
+    gap: space.tight,
+    paddingTop: space.xs,
   },
-  resultBadge: {
-    alignSelf: 'flex-start',
+  resultTop: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    borderRadius: radius.md,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    justifyContent: 'space-between',
   },
-  resultBadgeText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '800',
+  eyebrow: {
+    ...type.label,
+    color: colors.faintForeground,
   },
   headline: {
-    fontSize: 26,
-    fontWeight: '800',
+    ...type.title,
     color: colors.foreground,
   },
-  advice: {
-    fontSize: 16,
-    lineHeight: 24,
-    color: colors.foreground,
+  resultActions: {
+    flexDirection: 'row',
+    gap: space.sm,
+    alignItems: 'stretch',
   },
   detailToggle: {
-    paddingVertical: 10,
-    minHeight: 44,
-    justifyContent: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs,
+    paddingVertical: space.sm,
+    minHeight: 36,
   },
   detailToggleText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: colors.primaryDark,
-    textDecorationLine: 'underline',
+    ...type.caption,
+    fontWeight: '600',
+    color: colors.faintForeground,
   },
   detailBox: {
-    backgroundColor: colors.background,
+    backgroundColor: colors.muted,
     borderRadius: radius.md,
-    borderWidth: 2,
-    borderColor: colors.border,
-    padding: 12,
-    gap: 6,
+    padding: space.md,
+    gap: space.xs,
   },
   detailLine: {
-    fontSize: 14,
-    color: colors.foreground,
+    ...type.note,
+    color: colors.body,
   },
   detailNote: {
-    fontSize: 12,
-    color: colors.mutedForeground,
-    marginTop: 4,
+    ...type.hint,
+    color: colors.ghostForeground,
+    marginTop: space.xs,
+  },
+  portraitRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    paddingVertical: space.md,
+  },
+  portraitThumb: {
+    width: 56,
+    height: 56,
+    borderRadius: radius.sm,
+    backgroundColor: colors.muted,
+  },
+  portraitText: {
+    flex: 1,
+    gap: space.xxs,
+  },
+  portraitTitle: {
+    ...type.heading,
+    color: colors.foreground,
+  },
+  sectionHead: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+  },
+  lastBlock: {
+    gap: space.tight,
+  },
+  lastTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+  },
+  lastTitle: {
+    ...type.heading,
+    color: colors.foreground,
+  },
+  lastTime: {
+    ...type.hint,
+    color: colors.ghostForeground,
+    letterSpacing: 0.3,
   },
 });

@@ -21,12 +21,16 @@ export interface PetListResponse {
 
 export type ShedState = 'normal' | 'opaque' | 'shedding' | 'unknown';
 
+/** 输入质量门拒绝的原因；非 null 表示这张图根本没送进分类器 */
+export type QualityReason = 'too_blurry' | 'too_dark' | 'overexposed' | 'no_subject';
+
 export interface CheckPhotoResult {
   image_id: string;
   state: ShedState;
   confidence: number | null;
   probabilities: Record<string, number> | null;
   advice: string;
+  quality_reason: QualityReason | null;
 }
 
 // ---------- 蜕皮日志（/api/v1/pets/{id}/shed-records） ----------
@@ -184,4 +188,105 @@ export type PortraitFeedbackKind = 'like' | 'skip' | 'crop_head';
 export interface PortraitFeedbackInput {
   kind: PortraitFeedbackKind;
   crop_box?: number[];
+}
+
+// ---------- 数据贡献（/api/v1/contribution-settings、/api/v1/contributions） ----------
+
+export type ContributionStatus = 'pending' | 'uploaded' | 'failed' | 'withdrawn';
+
+export interface ContributionSetting {
+  enabled: boolean;
+  include_full: boolean;
+  updated_at_utc: string;
+}
+
+export interface ContributionSettingsInput {
+  enabled: boolean;
+  include_full: boolean;
+}
+
+export interface ContributionSample {
+  id: string;
+  local_date: string;
+  state: ShedState;
+  confidence: number | null;
+  has_full: boolean;
+  upload_status: ContributionStatus;
+  upload_attempts: number;
+  uploaded_at_utc: string | null;
+  created_at_utc: string;
+}
+
+export interface ContributionStats {
+  total: number;
+  pending: number;
+  uploaded: number;
+  failed: number;
+  withdrawn: number;
+}
+
+export interface ContributionListResponse {
+  items: ContributionSample[];
+  stats: ContributionStats;
+}
+
+export interface ContributionExport {
+  id: string;
+  filename: string;
+  sample_count: number;
+  byte_size: number;
+  created_at_utc: string;
+}
+
+export interface ContributionUploadSummary {
+  uploaded: number;
+  failed: number;
+  skipped: number;
+}
+
+// ---------- 摄像头（/api/v1/cameras） ----------
+
+export type CameraProvider = 'rtsp' | 'ezviz';
+
+export type CameraStatus = 'never_tested' | 'ok' | 'auth_failed' | 'unreachable';
+
+export interface CameraItem {
+  id: string;
+  provider: CameraProvider;
+  label: string;
+  pet_id: string | null;
+  enabled: boolean;
+  status: CameraStatus;
+  last_error: string;
+  last_frame_at_utc: string | null;
+  consecutive_failures: number;
+  config: Record<string, string>;
+  has_secret: boolean;
+  created_at_utc: string;
+  updated_at_utc: string;
+}
+
+export interface CameraListResponse {
+  items: CameraItem[];
+}
+
+export interface CameraCreateInput {
+  provider: CameraProvider;
+  label: string;
+  pet_id?: string | null;
+  config: Record<string, string>;
+}
+
+export interface CameraUpdateInput {
+  label?: string;
+  pet_id?: string | null;
+  enabled?: boolean;
+  config?: Record<string, string>;
+}
+
+export interface CameraTestResult {
+  ok: boolean;
+  kind: string;
+  detail: string;
+  took_ms: number;
 }

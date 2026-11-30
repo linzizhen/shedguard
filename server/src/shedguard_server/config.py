@@ -67,6 +67,13 @@ class Settings(BaseSettings):
     state_crop_padding: float = Field(
         default=DEFAULT_STATE_CROP_PADDING, ge=0.0, le=0.3
     )
+    # 输入质量门：默认关闭。现有测试大量用纯色块当上传图（拉普拉斯方差恒为 0），
+    # 一开门会集体失真；生产环境需在 .env 里显式设 SHEDGUARD_QUALITY_GATE_ENABLED=true。
+    quality_gate_enabled: bool = False
+    quality_min_sharpness: float = Field(default=25.0, ge=0.0)
+    quality_min_lightness: float = Field(default=18.0, ge=0.0, le=100.0)
+    quality_max_saturated: float = Field(default=0.20, ge=0.0, le=1.0)
+    quality_measure_size: int = Field(default=224, ge=64, le=1024)
     auto_process: bool = True
     push_enabled: bool = True
     expo_push_url: str = DEFAULT_EXPO_PUSH_URL
@@ -92,6 +99,8 @@ class Settings(BaseSettings):
     # 请求速率限制：0 表示关闭；开启后按「客户端 IP + 令牌摘要」分组限流。
     rate_limit_per_minute: int = Field(default=DEFAULT_RATE_LIMIT_PER_MINUTE, ge=0, le=6000)
     rate_limit_burst: int = Field(default=DEFAULT_RATE_LIMIT_BURST, ge=1, le=6000)
+    # 前端构建产物目录：留空时按仓库布局探测 app/dist；目录不存在则不托管页面。
+    web_dir: str = ""
     # 萌照：每天挑一张近景发出来；开关关掉时后台不扫描，接口照常可读。
     portrait_enabled: bool = True
     portrait_scan_minutes: int = Field(default=10, ge=1, le=1440)
@@ -99,6 +108,22 @@ class Settings(BaseSettings):
     portrait_min_detector_confidence: float = Field(default=0.45, ge=0.0, le=1.0)
     portrait_max_output_px: int = Field(default=640, ge=128, le=2048)
     portrait_jpeg_quality: int = Field(default=88, ge=40, le=100)
+    # 数据贡献：默认关闭上传；开关打开后把用户勾选的照片自动写进收件箱仓库。
+    contribution_enabled: bool = True
+    contribution_upload_enabled: bool = False
+    contribution_upload_repo: str = ""
+    contribution_upload_token: str = ""
+    contribution_upload_minutes: int = Field(default=30, ge=1, le=1440)
+    contribution_per_event_limit: int = Field(default=3, ge=1, le=10)
+    contribution_max_pending: int = Field(default=200, ge=10, le=5000)
+    contribution_crop_padding: float = Field(default=0.08, ge=0.0, le=0.3)
+    contribution_upload_batch: int = Field(default=20, ge=1, le=200)
+    # 摄像头接入：定时从 RTSP / 厂商云取一帧，走与设备上传相同的流水线。
+    camera_enabled: bool = True
+    camera_poll_minutes: int = Field(default=30, ge=1, le=1440)
+    camera_timeout_seconds: float = Field(default=15.0, gt=0.0, le=120.0)
+    camera_max_failures: int = Field(default=3, ge=1, le=20)
+    secret_key: str = ""
 
     @field_validator("timezone")
     @classmethod

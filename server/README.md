@@ -21,6 +21,15 @@
 - M6（判定层）：稳健 Z 分数、方向性判定、告警状态与趋势端点——已完成。
 - M7（蜕皮状态识别）：定位 + 独立分类器、四态判定、每日投票聚合、事件由状态转换推导——已完成，分类模型为二态占位。
 - M8（App 配套接口）：宠物档案、手动蜕皮日志、下一次蜕皮预测、拍照查验聚合、护理知识库、卡皮风险评估——已完成。
+- P8/P9（提醒链路）：上传后自动流水线、蜕皮跃迁提醒、Expo 推送、设备与提醒接口——已完成。
+- P16（账号与隔离）：匿名账号令牌、宠物按用户隔离、图片 `?token=` 访问——已完成。
+- P17（设备健康兜底）：设备静默与连续未检出提醒——已完成。
+- P22–P24（工程加固）：鲁棒性标定、照片保留策略、请求限流（后两者默认关闭）——已完成。
+- P25（萌照）：每日自动近景选片与成品图——已完成。
+- P29（数据贡献）：自愿分享、自动上传到私有收件箱、撤回与打包——已完成。
+- P30（摄像头接入）：RTSP/萤石云适配器、定时抓拍、失败兜底与脱敏——已完成。
+- P33（公网可达）：托管前端构建产物，同一地址既是页面也是接口——已完成。
+- P35（输入质量门）：太糊/太暗/过曝/没拍到守宫时直接回「看不清」+ 原因——已完成，默认关闭。当前 **64 个配置项、551 个测试、覆盖率 93.79%**。
 
 ## 运行
 
@@ -51,6 +60,17 @@ $env:PYTHONPATH = "server\src"
 curl.exe http://127.0.0.1:8000/healthz
 curl.exe http://127.0.0.1:8000/readyz
 ```
+
+### 数据贡献收件箱自检（P29）
+
+配好 `SHEDGUARD_CONTRIBUTION_UPLOAD_REPO` 与 `..._TOKEN` 之后，用它一条命令验完「token 有效 → 仓库存在且私有 → 能写能读能删」：
+
+```powershell
+$env:HF_HOME = "D:\temp\hf-home"   # 必须指到可写目录，否则 Xet 缓存写不进去
+.\.venv\Scripts\python.exe server\scripts\hf_inbox_check.py --create
+```
+
+`--create` 会在仓库不存在时建一个私有 dataset；`--keep` 保留探针文件（默认上传后立刻删掉）。完整流程见 `docs/contribution-setup.md`。
 
 ## 接口
 
@@ -240,11 +260,28 @@ curl.exe -X PUT http://127.0.0.1:8000/api/v1/shed-events/cam-1/2026-11-05 -H "Co
 | `normal` | 体色正常，没有蜕皮迹象 | 分类器 |
 | `opaque` | 蒙白：体色发白、图案对比度下降，皮还完整 | 分类器 |
 | `shedding` | 蜕皮中：皮正在脱落 | 分类器 |
-| `unknown` | 判断不了 | 服务层：未检出守宫，或最高置信度低于 `SHEDGUARD_STATE_MIN_CONFIDENCE` |
+| `unknown` | 判断不了 | 服务层：未检出守宫、最高置信度低于 `SHEDGUARD_STATE_MIN_CONFIDENCE`、或没过输入质量门 |
 
 `unknown` 不是模型的输出类别。分类器永远只能输出具体状态，降级到 `unknown` 由服务层做——这样「模型没把握」和「模型认为正常」不会被混为一谈。降级时 `confidence` 为 `null`，但 `probabilities` 完整保留，便于排查模型到底看到了什么。
 
-同一张图重复调用返回既有结果，幂等键是 `(state_version, classifier_name)`：换了模型会重新识别，不换就复用。
+#### 输入质量门
+
+打开 `SHEDGUARD_QUALITY_GATE_ENABLED` 后，服务层在**分类器之前**先量一遍裁剪图，任一条不达标就直接回 `unknown` 并带上 `quality_reason`，不让模型去猜：
+
+| 原因 | 判据 | 建议 |
+|---|---|---|
+| `too_blurry` | 灰度拉普拉斯方差 `< SHEDGUARD_QUALITY_MIN_SHARPNESS`（默认 25） | 拿稳、等对上焦 |
+| `too_dark` | CIE L\* 均值 `< SHEDGUARD_QUALITY_MIN_LIGHTNESS`（默认 18） | 开灯或换个亮处 |
+| `overexposed` | 任一通道 ≥250 的像素占比 `> SHEDGUARD_QUALITY_MAX_SATURATED`（默认 0.20） | 避开直射灯与反光 |
+| `no_subject` | 检测器没找到守宫 | 把它放进取景框 |
+
+指标统一在「检测框外扩 8% 后缩放到 `SHEDGUARD_QUALITY_MEASURE_SIZE`（默认 224）」的图上算，与分类器看到的输入一致。
+
+**注意：这道门的作用是「看不清时拒绝发言」，不是提高准确率。** 实测（`ml/eval_quality_gate.py`）显示，被门拒掉的那批图里模型的错误率并不比通过的更高——糊图会让模型塌缩到预测 `normal`，而 `normal` 在数据集里占 74%。所以验收只能写成行为断言（纯色块必须被拒、棋盘格必须通过），不能写成「准确率提升」。
+
+**默认关闭**：现有测试大量用纯色块当上传图（拉普拉斯方差恒为 0），一开门会集体被拒。生产与演示环境请在 `.env` 里显式设 `SHEDGUARD_QUALITY_GATE_ENABLED=true`，启动日志会打印「输入质量门已启用/未启用」。
+
+同一张图重复调用返回既有结果，幂等键是 `(state_version, classifier_name)`：换了模型或改了判定规则都会重新识别（质量门落地时 `state_version` 已从 `1` 升到 `2`），不换就复用。
 
 ### 查询逐日状态
 
@@ -422,6 +459,73 @@ curl.exe -X PUT http://127.0.0.1:8000/api/v1/shed-events/cam-1/2026-11-05 -H "Co
 - 成品图是二次编码的 JPEG，不能当证据图；原图仍按原样保存在 `data/images/`。
 - 后台任务每 `SHEDGUARD_PORTRAIT_SCAN_MINUTES`（默认 10）分钟扫一次；`SHEDGUARD_PORTRAIT_ENABLED=false` 可整体关闭。
 
+### 数据贡献（自愿分享）
+
+默认**关闭**。用户在 App 里打开开关后，服务端会把每次判为「正在蜕皮」的那张图裁出特写（可选连整张原图），在后台批量上传到开发者自己的私有收件箱（默认是 HuggingFace 数据集仓库）。目的只有一个：把真实饲养箱里的照片攒起来，用于域适应与后续蒙白样本。
+
+要点：
+
+- **不开开关不采集**：连数据库行都不写，也不发任何网络请求。
+- **每次蜕皮最多 3 张**（`SHEDGUARD_CONTRIBUTION_PER_EVENT_LIMIT`），同一天同一设备计数到上限就停。
+- **重新编码**：上传前一律用 `cv2.imencode` 重编码，顺带丢掉 EXIF/GPS。
+- **不含身份信息**：远端路径是 `sha256(设备号)[:12]/日期/sha256(图)[:12].jpg`，元数据只允许 7 个白名单字段（`sha12 / state / confidence / local_date / has_full / width / height`），不含宠物名、用户 id、设备号原值、原文件名。
+- **撤回**：删本地文件 + 尽力删远端（HF 提交历史里可能仍留有旧版本，见规格第 10 节）。
+- **没配收件箱不假装成功**：收件箱未配置时上传器是 `NoopUploader`，样本留在本地标 `pending`，`upload-now` 返回 `skipped`。
+
+接口（`prefix="/api/v1"`，全部走鉴权）：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/contribution-settings` | 读开关（无记录时返回 `enabled=false, include_full=false`） |
+| PUT | `/contribution-settings` | 改 `enabled` / `include_full` |
+| GET | `/contributions?limit=` | 已分享列表 + `stats`（total / pending / uploaded / failed / withdrawn） |
+| GET | `/contributions/{sample_id}/image?full=&token=` | 本地缩略图或整图（`?token=` 供 RN `<Image>`） |
+| POST | `/contributions/{sample_id}/withdraw` | 撤回这一张（删本地 + 尽力删远端） |
+| POST | `/contributions/export` | 打包 zip 留档，201 |
+| GET | `/contributions/exports/{export_id}` | 下载 zip |
+| POST | `/contributions/upload-now` | 手动催一次上传，返回 `{uploaded, failed, skipped}` |
+
+流程与接线：
+
+1. `services/processing.py` 在判定为 `shedding` 之后、提醒去重之前调用 `_enqueue_contribution`（整段 `try/except` 只记日志，**贡献功能绝不影响蜕皮检测**）；
+2. 入队时按检测框裁剪（外扩 `SHEDGUARD_CONTRIBUTION_CROP_PADDING`）、重编码、写 `data/contributions/<owner>/crop/<sha12>.jpg`；
+3. 后台循环每 `SHEDGUARD_CONTRIBUTION_UPLOAD_MINUTES`（默认 30）分钟跑一次 `upload_once`，把 `pending`（及未超次数的 `failed`）样本按 `SHEDGUARD_CONTRIBUTION_UPLOAD_BATCH` 分批提交；
+4. 上传失败 `upload_attempts += 1`，达到 5 次标 `failed` 不再重试。
+
+配置收件箱的完整步骤见 `docs/contribution-setup.md`。
+
+### 摄像头接入（P30）
+
+用户可以用家里已有的摄像头作为抓拍来源，不必买专用硬件。适配器只负责交出一张 JPEG，之后的落盘、去重、判皮判定与提醒完全复用设备上传那条链路。
+
+支持两类来源：
+
+| `provider` | 需要的配置 | 说明 |
+|---|---|---|
+| `rtsp` | `url`，可选 `user` / `credential` | 通用 RTSP/HTTP 流；服务端必须能路由到摄像头（自托管场景） |
+| `ezviz` | `device_serial`、`app_key`、`app_secret`，可选 `channel` | 萤石开放平台；接口路径按公开文档实现，账号开通后需再核一次 |
+
+接口：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `POST` | `/api/v1/cameras` | 注册摄像头，`201` |
+| `GET` | `/api/v1/cameras` | 列表，**配置已脱敏**，只给 `has_secret` |
+| `PATCH` | `/api/v1/cameras/{id}` | 改名、换宠物、启停、改配置 |
+| `DELETE` | `/api/v1/cameras/{id}` | 删除，`204` |
+| `POST` | `/api/v1/cameras/{id}/test` | 试连一次，**不落库**，永远 `200` + `{ok, kind, detail, took_ms}` |
+| `POST` | `/api/v1/cameras/{id}/snapshot` | 抓一张入库并走完整流水线，`202`；取不到画面返回 `502 CAMERA_UNAVAILABLE` |
+
+要点：
+
+- 抓到的帧以 `device_id = camera-<camera_id>` 写入 `images`，与 ESP32 上传同构（`validate_device_id` 只允许 `[A-Za-z0-9_-]`，所以用短横线而不是冒号）；
+- 密码等敏感字段用 Fernet 加密存 `cameras.secret_enc`；**没配 `SHEDGUARD_SECRET_KEY` 时拒绝保存密码**（返回 `400`），不会退化成明文；
+- 响应里的 `config` 会脱敏（RTSP 地址变成 `rtsp://u:***@host/path`），日志与截图都不该出现明文；
+- 连续失败达到 `SHEDGUARD_CAMERA_MAX_FAILURES` 时建一条 `camera_offline` 提醒（同一设备同一天同类只建一条）；
+- 抓帧有硬超时：OpenCV 的 open/read 超时属性在 FFMPEG 后端不生效，所以抓帧放线程池、用 `future.result(timeout=...)` 切断（实测 15 秒返回 `unreachable`，不会把后台循环拖死）。
+
+**已知限制**：萤石开放平台需要企业资质与应用审核；托管部署下服务端路由不到用户家里的摄像头；真实画面分布（广角、夜视、玻璃反光）未经训练集覆盖。
+
 ### App 接口错误码补充
 
 | 码 | 状态 | 触发场景 |
@@ -442,6 +546,7 @@ curl.exe -X PUT http://127.0.0.1:8000/api/v1/shed-events/cam-1/2026-11-05 -H "Co
 | `STORAGE_UNAVAILABLE` | 503 | 数据目录、数据库或模型文件不可用 |
 | `MODEL_UNAVAILABLE` | 503 | 状态分类模型未配置或加载失败 |
 | `UNAUTHORIZED` | 401 | 缺少、格式错误或无效的访问令牌 / 设备令牌 |
+| `CAMERA_UNAVAILABLE` | 502 | 摄像头暂时取不到画面：网络不通或设备正在重启 |
 | `RATE_LIMITED` | 429 | 超过 `SHEDGUARD_RATE_LIMIT_PER_MINUTE` 配置的请求速率 |
 | `INTERNAL_ERROR` | 500 | 未预期异常 |
 
@@ -457,6 +562,8 @@ curl.exe -X PUT http://127.0.0.1:8000/api/v1/shed-events/cam-1/2026-11-05 -H "Co
 |---|---|
 | `POST /api/v1/users/anonymous` | 领取匿名账号，返回 `{"user_id", "token"}`；`token` 只返回这一次 |
 | `GET /api/v1/users/me` | 校验令牌并返回当前账号 |
+| `DELETE /api/v1/users/me` | **删除当前账号及其名下全部数据**：宠物、蜕皮记录、提醒、推送设备、摄像头（含加密凭据）、萌照与反馈、贡献样本，以及关联的图片文件与衍生指标/状态；返回 204，之后同一 token 一律 401 |
+| `GET /api/v1/users/me/export` | **导出当前账号的全部数据**（zip）：`README.txt`、`pets.json`、`shed_records.json`、`alerts.json`、`images.json`（照片清单）与 `images/<日期>/<id>.jpg` 原图；原图不重新编码，临时包在响应结束后自动删除 |
 
 - 服务端只保存令牌的 `sha256`，明文令牌仅存于客户端。
 - 除 `knowledge` / `risk` / `healthz` 外，业务接口都要求 `Authorization: Bearer <token>`。
@@ -490,6 +597,11 @@ curl.exe -X PUT http://127.0.0.1:8000/api/v1/shed-events/cam-1/2026-11-05 -H "Co
 | `SHEDGUARD_STATE_MODEL` | 空 | ONNX 状态分类模型路径；为空则识别接口返回 503 |
 | `SHEDGUARD_STATE_MIN_CONFIDENCE` | `0.6` | 低于此置信度降级为 `unknown`（0–1） |
 | `SHEDGUARD_STATE_CROP_PADDING` | `0.08` | 按检测框裁剪时的外扩比例（0–0.3） |
+| `SHEDGUARD_QUALITY_GATE_ENABLED` | `false` | 是否启用输入质量门；**默认关**，演示与生产要显式打开 |
+| `SHEDGUARD_QUALITY_MIN_SHARPNESS` | `25.0` | 灰度拉普拉斯方差下限，低于则判 `too_blurry`（≥0） |
+| `SHEDGUARD_QUALITY_MIN_LIGHTNESS` | `18.0` | CIE L\* 均值下限，低于则判 `too_dark`（0–100） |
+| `SHEDGUARD_QUALITY_MAX_SATURATED` | `0.20` | 近白像素（任一通道 ≥250）占比上限，超过判 `overexposed`（0–1） |
+| `SHEDGUARD_QUALITY_MEASURE_SIZE` | `224` | 量质量前把裁剪图缩放到多少边长（64–1024） |
 | `SHEDGUARD_AUTO_PROCESS` | `true` | 上传成功后自动跑指标与状态判定 |
 | `SHEDGUARD_PUSH_ENABLED` | `true` | 是否启用 Expo 推送；关时提醒仍入库但标记 skipped |
 | `SHEDGUARD_EXPO_PUSH_URL` | `https://exp.host/--/api/v2/push/send` | Expo Push 接口地址 |
@@ -513,6 +625,20 @@ curl.exe -X PUT http://127.0.0.1:8000/api/v1/shed-events/cam-1/2026-11-05 -H "Co
 | `SHEDGUARD_PORTRAIT_MIN_DETECTOR_CONFIDENCE` | `0.45` | 检测置信度下限（0–1） |
 | `SHEDGUARD_PORTRAIT_MAX_OUTPUT_PX` | `640` | 成品图最长边（128–2048） |
 | `SHEDGUARD_PORTRAIT_JPEG_QUALITY` | `88` | 成品图 JPEG 质量（40–100） |
+| `SHEDGUARD_CONTRIBUTION_ENABLED` | `true` | 数据贡献功能是否可用（用户侧开关默认仍是关） |
+| `SHEDGUARD_CONTRIBUTION_PER_EVENT_LIMIT` | `3` | 每次蜕皮最多留几张（1–10） |
+| `SHEDGUARD_CONTRIBUTION_MAX_PENDING` | `200` | 待上传样本上限（10–5000） |
+| `SHEDGUARD_CONTRIBUTION_CROP_PADDING` | `0.08` | 贡献图裁剪外扩比例（0–0.3） |
+| `SHEDGUARD_CONTRIBUTION_UPLOAD_ENABLED` | `false` | 是否真的把样本传到收件箱 |
+| `SHEDGUARD_CONTRIBUTION_UPLOAD_REPO` | 空 | 收件箱仓库（私有 HuggingFace 数据集） |
+| `SHEDGUARD_CONTRIBUTION_UPLOAD_TOKEN` | 空 | 只对该仓库有写权限的 token（密钥） |
+| `SHEDGUARD_CONTRIBUTION_UPLOAD_MINUTES` | `30` | 上传循环间隔（分钟，1–1440） |
+| `SHEDGUARD_CONTRIBUTION_UPLOAD_BATCH` | `20` | 单批提交文件数（1–200） |
+| `SHEDGUARD_CAMERA_ENABLED` | `true` | 是否启用摄像头定时抓拍循环 |
+| `SHEDGUARD_CAMERA_POLL_MINUTES` | `30` | 抓拍间隔（分钟，1–1440） |
+| `SHEDGUARD_CAMERA_TIMEOUT_SECONDS` | `15.0` | 单次抓帧超时（秒，≤120） |
+| `SHEDGUARD_CAMERA_MAX_FAILURES` | `3` | 连续失败多少次后建离线提醒（1–20） |
+| `SHEDGUARD_SECRET_KEY` | 空 | 摄像头密码的 Fernet 密钥；空值 = 拒绝保存密码 |
 | `SHEDGUARD_LOG_LEVEL` | `INFO` | DEBUG / INFO / WARNING / ERROR / CRITICAL |
 | `SHEDGUARD_LOG_FORMAT` | `json` | `json` 或 `console` |
 
@@ -522,6 +648,9 @@ curl.exe -X PUT http://127.0.0.1:8000/api/v1/shed-events/cam-1/2026-11-05 -H "Co
 <DATA_DIR>/
   shedguard.db
   images/YYYY-MM-DD/<device_id>/HHMMSS_<sha8>.<jpg|png>
+  contributions/<owner_id>/crop/<sha12>.jpg
+  contributions/<owner_id>/full/<sha12>.jpg
+  exports/contribution-<时间戳>-<6hex>.zip
 ```
 
 文件先写同目录临时文件再原子重命名；路径完全由服务端生成，不接受客户端指定。

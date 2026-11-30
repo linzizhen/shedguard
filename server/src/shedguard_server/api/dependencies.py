@@ -14,9 +14,15 @@ from shedguard_server.domain.detection import Detector
 from shedguard_server.domain.shedding import StateClassifier
 from shedguard_server.domain.user import User
 from shedguard_server.errors import UnauthorizedError
+from shedguard_server.infra.account import AccountRepository
 from shedguard_server.infra.auth import hash_token
+from shedguard_server.infra.contribution_upload import ContributionUploader
 from shedguard_server.infra.repository import (
     AlertRepository,
+    CameraRepository,
+    ContributionExportRepository,
+    ContributionSampleRepository,
+    ContributionSettingRepository,
     FrameMetricRepository,
     ImageRepository,
     PetRepository,
@@ -29,6 +35,7 @@ from shedguard_server.infra.repository import (
     UserRepository,
 )
 from shedguard_server.infra.storage import LocalStorage
+from shedguard_server.services.account import AccountService
 from shedguard_server.services.judgement import JudgementService
 
 #: 关闭鉴权时使用的本机账号标识。
@@ -114,8 +121,36 @@ def get_portrait_setting_repository(
     return PortraitSettingRepository(session)
 
 
-def get_current_user(
-    request: Request,
+def get_camera_repository(
+    session: Annotated[Session, Depends(get_session)],
+) -> CameraRepository:
+    return CameraRepository(session)
+
+
+def get_contribution_setting_repository(
+    session: Annotated[Session, Depends(get_session)],
+) -> ContributionSettingRepository:
+    return ContributionSettingRepository(session)
+
+
+def get_contribution_sample_repository(
+    session: Annotated[Session, Depends(get_session)],
+) -> ContributionSampleRepository:
+    return ContributionSampleRepository(session)
+
+
+def get_contribution_export_repository(
+    session: Annotated[Session, Depends(get_session)],
+) -> ContributionExportRepository:
+    return ContributionExportRepository(session)
+
+
+def get_contribution_uploader(request: Request) -> ContributionUploader:
+    uploader: ContributionUploader = request.app.state.contribution_uploader
+    return uploader
+
+
+def get_current_user(    request: Request,
     settings: Annotated[Settings, Depends(get_settings)],
     users: Annotated[UserRepository, Depends(get_user_repository)],
 ) -> User:
@@ -160,3 +195,10 @@ def get_judgement_service(
         min_signals=settings.alert_min_signals,
         consecutive_days=settings.alert_consecutive_days,
     )
+
+
+def get_account_service(
+    session: Annotated[Session, Depends(get_session)],
+    storage: Annotated[LocalStorage, Depends(get_storage)],
+) -> AccountService:
+    return AccountService(AccountRepository(session), storage)

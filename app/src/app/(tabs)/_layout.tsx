@@ -1,13 +1,13 @@
 /**
- * 底部三个 Tab：首页（拍照）/ 蜕皮记录 / 我的。
- * 只有三格，窄屏也不会被裁；技术设置全部收进「我的」里。
+ * 底部三个 Tab：拍照 / 蜕皮记录 / 我的。
+ * 纸感极简（P34）：纸底 + 顶部 1px 纸线，选中态用近黑而不是彩色。
  */
 import type { PropsWithChildren } from 'react';
 
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Tabs } from 'expo-router';
 
-import { colors } from '@/lib/theme';
+import { colors, hairline, type } from '@/lib/theme';
 
 /** Tab 图标：RN 0.88 的 color 参数类型是 ColorValue（可为 null），此处收窄为 string */
 function TabIcon({
@@ -23,19 +23,25 @@ export default function TabsLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.mutedForeground,
+        tabBarActiveTintColor: colors.foreground,
+        tabBarInactiveTintColor: colors.faintForeground,
         tabBarStyle: {
-          backgroundColor: colors.card,
-          borderTopColor: colors.border,
-          borderTopWidth: 3,
-          height: 68,
-          paddingTop: 6,
+          backgroundColor: colors.background,
+          borderTopColor: colors.divider,
+          borderTopWidth: hairline,
+          height: 62,
+          paddingTop: 7,
+          paddingBottom: 7,
           paddingHorizontal: 0,
+          elevation: 0,
         },
         tabBarLabelStyle: {
-          fontSize: 12,
-          fontWeight: '700',
+          ...type.label,
+          fontWeight: '600',
+          letterSpacing: 0.4,
+        },
+        tabBarIconStyle: {
+          marginBottom: -1,
         },
         tabBarItemStyle: {
           flex: 1,
@@ -48,15 +54,17 @@ export default function TabsLayout() {
         name="index"
         options={{
           title: '拍照',
-          tabBarIcon: ({ color, size }) => <TabIcon name="camera" color={color} size={size} />,
+          tabBarIcon: ({ color, focused }) => (
+            <TabIcon name={focused ? 'camera' : 'camera-outline'} color={color} size={22} />
+          ),
         }}
       />
       <Tabs.Screen
         name="log"
         options={{
-          title: '蜕皮记录',
-          tabBarIcon: ({ color, size }) => (
-            <TabIcon name="calendar-outline" color={color} size={size} />
+          title: '记录',
+          tabBarIcon: ({ color, focused }) => (
+            <TabIcon name={focused ? 'calendar' : 'calendar-outline'} color={color} size={21} />
           ),
         }}
       />
@@ -64,8 +72,8 @@ export default function TabsLayout() {
         name="settings"
         options={{
           title: '我的',
-          tabBarIcon: ({ color, size }) => (
-            <TabIcon name="person-outline" color={color} size={size} />
+          tabBarIcon: ({ color, focused }) => (
+            <TabIcon name={focused ? 'person' : 'person-outline'} color={color} size={21} />
           ),
         }}
       />
