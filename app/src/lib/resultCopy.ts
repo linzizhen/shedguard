@@ -11,7 +11,15 @@ export interface ResultCopy {
   headline: string;
   advice: string;
   emojiIcon: 'checkmark-circle' | 'time' | 'sparkles' | 'help-circle';
+  /** 需要用户接下来做的具体动作；只在「正在蜕皮」时给，避免平时也刷屏 */
+  tips?: readonly string[];
 }
+
+const SHEDDING_TIPS = [
+  '把水盆加满，湿度保持在 60–70%',
+  '别帮它撕皮，让它自己蜕',
+  '蜕完检查脚趾、尾尖和眼周有没有残留',
+] as const;
 
 const COPY: Record<ShedState, ResultCopy> = {
   shedding: {
@@ -19,6 +27,7 @@ const COPY: Record<ShedState, ResultCopy> = {
     headline: '它正在蜕皮',
     advice: '接下来 2–3 天别帮它撕皮，把湿度调高一点。蜕完记得在这里记一条。',
     emojiIcon: 'sparkles',
+    tips: SHEDDING_TIPS,
   },
   opaque: {
     tone: 'wait',
