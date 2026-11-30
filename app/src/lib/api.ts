@@ -32,7 +32,11 @@ export class ApiError extends Error {
 /** 没有配置服务器地址 */
 export const NO_SERVER = 'NO_SERVER';
 
-export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+export async function apiFetch<T>(
+  path: string,
+  init?: RequestInit,
+  options?: { retryOn401?: boolean },
+): Promise<T> {
   const base = getServerUrl().replace(/\/+$/, '');
   if (!base) {
     throw new ApiError(NO_SERVER, '请先在「设置」里填写服务器地址', 0);
@@ -40,6 +44,8 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
 
   const response = await send(base, path, init);
   if (response.status === 401) {
+    // 删除账号这类「幂等但不可重放」的请求不能自动重注册，否则会凭空建一个新账号再删掉它。
+    if (options?.retryOn401 === false) return parse<T>(response);
     // 令牌失效（如服务端数据库重置）：清空后重新注册再试一次。
     await resetToken();
     return parse<T>(await send(base, path, init, true));

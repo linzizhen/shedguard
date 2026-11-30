@@ -232,16 +232,18 @@ export function Toggle({
   );
 }
 
-/** 次按钮：1px 纸线胶囊，透明底 */
+/** 次按钮：1px 纸线胶囊，透明底；`tone="danger"` 用于删除这类不可逆操作 */
 export function SecondaryButton({
   title,
   onPress,
   disabled = false,
+  tone = 'default',
   style,
 }: {
   title: string;
   onPress: () => void;
   disabled?: boolean;
+  tone?: 'default' | 'danger';
   style?: StyleProp<ViewStyle>;
 }) {
   return (
@@ -252,12 +254,15 @@ export function SecondaryButton({
       style={({ pressed }) => [
         styles.button,
         styles.buttonSecondary,
+        tone === 'danger' && styles.buttonSecondaryDanger,
         disabled && styles.buttonDisabled,
         pressed && clayPress,
         style,
       ]}
     >
-      <Text style={styles.buttonSecondaryText}>{title}</Text>
+      <Text style={[styles.buttonSecondaryText, tone === 'danger' && styles.buttonSecondaryDangerText]}>
+        {title}
+      </Text>
     </Pressable>
   );
 }
@@ -534,6 +539,12 @@ const styles = StyleSheet.create({
   buttonSecondaryText: {
     ...type.button,
     color: colors.body,
+  },
+  buttonSecondaryDanger: {
+    borderColor: colors.destructive,
+  },
+  buttonSecondaryDangerText: {
+    color: colors.destructive,
   },
   iconButton: {
     flex: 1,
