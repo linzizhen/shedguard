@@ -70,5 +70,5 @@
 - 输出在 `data/opaque_review/`：`candidates/`（120 张裁剪图）、`sheets/`（6 张拼图，每张 20 格）、`review.csv`（含许可与指标）、`review.md`（审阅说明）。
 - 排序按「白度」优先，所以**白化 / 暴雪等浅色基因会排在最前面**——它们不是蒙白，需要人眼剔除。这正是「人工确认」不可避免的地方。
 
-Kaggle 路径现状：匿名下载返回 **404**，必须登录。已在 `data/opaque_review/kaggle_drop/README.txt` 写好两条取数方式（浏览器下载解压 / 提供 kaggle.json）；拿到图后同一条脚本 `--dir` 即可分析。
+Kaggle 路径已作废（见路径 B 的更正）：下载核验后确认那份数据集是语言模型权重，不是图片，`kaggle_drop` 目录已清理。
 
