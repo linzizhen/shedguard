@@ -47,7 +47,7 @@ shedguard/
 
 ## 分支与发布
 
-项目用 git flow 管理：`main` 只放可发布版本，`develop` 是集成线，功能走 `feature/*`，发版走 `release/*`，线上修复走 `hotfix/*`；合并一律 `--no-ff`，版本用 `v0.1.0` 这样的标签。当前基线是 `v0.1.0`。
+项目用 git flow 管理：`main` 只放可发布版本，`develop` 是集成线，功能走 `feature/*`，发版走 `release/*`，线上修复走 `hotfix/*`；合并一律 `--no-ff`，版本用 `v0.2.0` 这样的标签。当前基线是 `v0.2.0`，每个版本做了什么见 [CHANGELOG.md](CHANGELOG.md)。
 
 ```powershell
 .\scripts\gitflow.cmd feature-start -Name my-change
