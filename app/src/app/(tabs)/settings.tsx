@@ -10,7 +10,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
   BrandBar,
@@ -27,6 +27,7 @@ import {
 } from '@/components/ui';
 import { useEnablePush } from '@/hooks/useAlerts';
 import { usePets } from '@/hooks/usePets';
+import { deleteAccount } from '@/lib/account';
 import { ensureToken, resetToken } from '@/lib/auth';
 import { saveDeviceId, useDeviceId } from '@/lib/deviceId';
 import { saveServerUrl, useServerUrl } from '@/lib/serverUrl';
@@ -84,6 +85,34 @@ export default function ProfileScreen() {
     }
     queryClient.clear();
     setSavedHint('已换了一个新身份，原来的档案看不到了');
+  }
+
+  async function performDeleteAccount() {
+    try {
+      await deleteAccount();
+      // 删完这个 token 就失效了；立刻换一个新身份，免得后续请求全部 401。
+      await resetToken();
+      try {
+        await ensureToken();
+      } catch {
+        // 服务端不通时留空，下一次请求会重新注册
+      }
+      queryClient.clear();
+      setSavedHint('全部数据已删除，已经为你建了一个全新的空账号');
+    } catch {
+      setSavedHint('删除没有完成，请稍后再试');
+    }
+  }
+
+  function confirmDeleteAccount() {
+    Alert.alert(
+      '删除我的全部数据？',
+      '照片、宠物档案、蜕皮记录、提醒、摄像头都会永久删除，无法恢复。',
+      [
+        { text: '取消', style: 'cancel' },
+        { text: '全部删除', style: 'destructive', onPress: () => void performDeleteAccount() },
+      ],
+    );
   }
 
   return (
@@ -213,6 +242,12 @@ export default function ProfileScreen() {
               title="重置身份（会看不到原来的档案）"
               onPress={() => void handleReset()}
             />
+            <SecondaryButton
+              title="删除我的全部数据"
+              tone="danger"
+              onPress={() => confirmDeleteAccount()}
+            />
+            <Hint>删除是永久的，照片文件也会一起删掉；删完会给你一个新的空账号。</Hint>
             {savedHint ? <Hint>{savedHint}</Hint> : null}
           </View>
         ) : null}
