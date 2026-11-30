@@ -254,6 +254,17 @@ export default function HomeScreen() {
           <Text style={styles.headline}>{copy.headline}</Text>
           <Note>{copy.advice}</Note>
 
+          {copy.tips ? (
+            <View style={styles.tips}>
+              {copy.tips.map((tip) => (
+                <View key={tip} style={styles.tipRow}>
+                  <View style={styles.tipDot} />
+                  <Text style={styles.tipText}>{tip}</Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
+
           <View style={styles.resultActions}>
             <PrimaryButton title="再拍一张" onPress={() => void shoot('camera')} disabled={busy} />
             <IconButton icon="bookmark-outline" title="记到记录" onPress={() => router.push('/log')} />
@@ -448,6 +459,28 @@ const styles = StyleSheet.create({
   headline: {
     ...type.title,
     color: colors.foreground,
+  },
+  /** 「正在蜕皮」时的三条具体动作：小事，但演示时最像产品 */
+  tips: {
+    gap: space.sm,
+    paddingTop: space.xs,
+  },
+  tipRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: space.sm,
+  },
+  tipDot: {
+    width: 5,
+    height: 5,
+    borderRadius: radius.xs,
+    backgroundColor: colors.accent,
+    marginTop: 8,
+  },
+  tipText: {
+    ...type.note,
+    flex: 1,
+    color: colors.body,
   },
   resultActions: {
     flexDirection: 'row',
