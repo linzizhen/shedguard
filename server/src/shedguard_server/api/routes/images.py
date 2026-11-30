@@ -13,6 +13,7 @@ from starlette.datastructures import UploadFile
 from shedguard_server.api.dependencies import (
     get_current_user,
     get_detector,
+    get_media_signer,
     get_settings,
     get_state_classifier,
     get_storage,
@@ -21,6 +22,7 @@ from shedguard_server.api.dependencies import (
 from shedguard_server.api.dependencies import (
     get_image_repository as get_repository,
 )
+from shedguard_server.api.media_auth import resolve_media_viewer
 from shedguard_server.config import Settings
 from shedguard_server.domain.detection import Detector
 from shedguard_server.domain.models import ImageRecord
@@ -33,9 +35,9 @@ from shedguard_server.errors import (
     PayloadTooLargeError,
     UnauthorizedError,
 )
-from shedguard_server.infra.auth import hash_token
 from shedguard_server.infra.contribution_upload import ContributionUploader
 from shedguard_server.infra.repository import ImageRepository, UserRepository
+from shedguard_server.infra.signing import MediaTokenSigner
 from shedguard_server.infra.storage import LocalStorage
 from shedguard_server.services.ingest import IngestService
 from shedguard_server.services.processing import process_image
@@ -185,15 +187,10 @@ def get_image(
     storage: Annotated[LocalStorage, Depends(get_storage)],
     users: Annotated[UserRepository, Depends(get_user_repository)],
     settings: Annotated[Settings, Depends(get_settings)],
+    signer: Annotated[MediaTokenSigner, Depends(get_media_signer)],
 ) -> Response:
-    # <Image> 组件无法自定义请求头，所以图片读取允许用查询参数传令牌。
-    if settings.auth_enabled:
-        raw = request.query_params.get("token", "")
-        if not raw:
-            scheme, _, credential = request.headers.get("authorization", "").partition(" ")
-            raw = credential.strip() if scheme.lower() == "bearer" else ""
-        if not raw or users.find_by_token_hash(hash_token(raw)) is None:
-            raise UnauthorizedError("需要访问令牌")
+    # 优先级：Bearer 头 → 短时 media_token → 旧版 ?token=（仅为兼容保留）。
+    resolve_media_viewer(request, settings=settings, users=users, signer=signer)
     record = repository.find_by_id(image_id)
     if record is None:
         raise NotFoundError(f"图片不存在: {image_id}")

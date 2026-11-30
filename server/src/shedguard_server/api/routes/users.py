@@ -18,12 +18,15 @@ from starlette.background import BackgroundTask
 from shedguard_server.api.dependencies import (
     get_account_service,
     get_current_user,
+    get_media_signer,
     get_user_repository,
 )
 from shedguard_server.domain.user import User
+from shedguard_server.errors import SigningUnavailableError
 from shedguard_server.ids import new_request_id
 from shedguard_server.infra.auth import hash_token, new_token
 from shedguard_server.infra.repository import UserRepository
+from shedguard_server.infra.signing import MediaTokenSigner
 from shedguard_server.services.account import AccountService
 
 router = APIRouter(prefix="/api/v1/users", tags=["users"])
@@ -53,6 +56,23 @@ def register_anonymous(
 @router.get("/me")
 def get_me(user: Annotated[User, Depends(get_current_user)]) -> dict[str, Any]:
     return serialize_user(user)
+
+
+@router.post("/me/media-token")
+def issue_media_token(
+    user: Annotated[User, Depends(get_current_user)],
+    signer: Annotated[MediaTokenSigner, Depends(get_media_signer)],
+) -> dict[str, Any]:
+    """签发短时媒体令牌，供 `<img>` / `<Image>` 这类不能带请求头的场景放 URL。
+
+    没有配置 `secret_key` 时返回 503，而不是退化成「不校验」。
+    """
+    if not signer.available:
+        raise SigningUnavailableError(
+            "服务端未配置 secret_key，暂时无法签发图片访问令牌；请用 Authorization 头访问图片。"
+        )
+    token, expires_at = signer.issue(user.id)
+    return {"media_token": token, "expires_at": expires_at}
 
 
 @router.get("/me/export")

@@ -34,6 +34,7 @@ from shedguard_server.infra.repository import (
     ShedRecordRepository,
     UserRepository,
 )
+from shedguard_server.infra.signing import MediaTokenSigner
 from shedguard_server.infra.storage import LocalStorage
 from shedguard_server.services.account import AccountService
 from shedguard_server.services.judgement import JudgementService
@@ -202,3 +203,10 @@ def get_account_service(
     storage: Annotated[LocalStorage, Depends(get_storage)],
 ) -> AccountService:
     return AccountService(AccountRepository(session), storage)
+
+
+def get_media_signer(
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> MediaTokenSigner:
+    """媒体令牌签名器；`secret_key` 为空时 `available` 为 False，接口应回 503。"""
+    return MediaTokenSigner(settings.secret_key)
