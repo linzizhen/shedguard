@@ -6,11 +6,14 @@
 
 from __future__ import annotations
 
+import contextlib
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from starlette.background import BackgroundTask
 
 from shedguard_server.api.dependencies import (
     get_account_service,
@@ -50,6 +53,31 @@ def register_anonymous(
 @router.get("/me")
 def get_me(user: Annotated[User, Depends(get_current_user)]) -> dict[str, Any]:
     return serialize_user(user)
+
+
+@router.get("/me/export")
+def export_me(
+    user: Annotated[User, Depends(get_current_user)],
+    accounts: Annotated[AccountService, Depends(get_account_service)],
+) -> FileResponse:
+    """把当前账号的全部数据打包成 zip 下载。
+
+    包含宠物档案、蜕皮记录、提醒、照片清单与原图。摄像头密码等凭据不导出——
+    它们加密存储，导出一份密文对用户没有意义，反而是泄漏面。
+    """
+    path, filename = accounts.export_account(user.id)
+    return FileResponse(
+        path,
+        media_type="application/zip",
+        filename=filename,
+        background=BackgroundTask(_remove_quietly, path),
+    )
+
+
+def _remove_quietly(path: Path) -> None:
+    """响应发完后删掉临时包；删不掉也不能影响已经成功返回的下载。"""
+    with contextlib.suppress(OSError):
+        path.unlink(missing_ok=True)
 
 
 @router.delete("/me", status_code=204)

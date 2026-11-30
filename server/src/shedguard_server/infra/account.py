@@ -18,6 +18,7 @@ from typing import Any, cast
 
 from sqlalchemy import CursorResult, delete, or_, select
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import ColumnElement
 
 from shedguard_server.domain.camera import camera_device_id
 from shedguard_server.infra.tables import (
@@ -53,6 +54,16 @@ class AccountPurge:
     @property
     def total(self) -> int:
         return sum(self.counts.values())
+
+
+@dataclass(frozen=True)
+class ExportSnapshot:
+    """导出用的只读快照；字段已序列化成可直接写进 JSON 的形态。"""
+
+    pets: tuple[dict[str, Any], ...] = ()
+    shed_records: tuple[dict[str, Any], ...] = ()
+    alerts: tuple[dict[str, Any], ...] = ()
+    images: tuple[dict[str, Any], ...] = ()
 
 
 class AccountRepository:
@@ -164,6 +175,133 @@ class AccountRepository:
         )
         return sorted(path for path in paths if path)
 
+    # ---- 导出 -------------------------------------------------------------
+
+    def snapshot(self, owner_id: str) -> ExportSnapshot:
+        """把该账号的数据整理成导出用的只读快照（不做任何写入）。"""
+        pet_rows = self._session.execute(
+            select(
+                PetRow.id,
+                PetRow.name,
+                PetRow.species,
+                PetRow.morph,
+                PetRow.birth_date,
+                PetRow.created_at_utc,
+                PetRow.updated_at_utc,
+            )
+            .where(PetRow.owner_id == owner_id)
+            .order_by(PetRow.created_at_utc)
+        ).all()
+        pets = tuple(
+            {
+                "id": row.id,
+                "name": row.name,
+                "species": row.species,
+                "morph": row.morph,
+                "birth_date": row.birth_date,
+                "created_at_utc": row.created_at_utc,
+                "updated_at_utc": row.updated_at_utc,
+            }
+            for row in pet_rows
+        )
+
+        pet_ids = self._pet_ids(owner_id)
+        device_ids = self._device_ids(owner_id, pet_ids)
+        image_ids = self._image_ids(owner_id, pet_ids, device_ids)
+
+        records: tuple[dict[str, Any], ...] = ()
+        if pet_ids:
+            record_rows = self._session.execute(
+                select(
+                    ShedRecordRow.id,
+                    ShedRecordRow.pet_id,
+                    ShedRecordRow.started_on,
+                    ShedRecordRow.completed_on,
+                    ShedRecordRow.notes,
+                    ShedRecordRow.created_at_utc,
+                    ShedRecordRow.updated_at_utc,
+                )
+                .where(ShedRecordRow.pet_id.in_(pet_ids))
+                .order_by(ShedRecordRow.started_on)
+            ).all()
+            records = tuple(
+                {
+                    "id": row.id,
+                    "pet_id": row.pet_id,
+                    "started_on": row.started_on,
+                    "completed_on": row.completed_on,
+                    "notes": row.notes,
+                    "created_at_utc": row.created_at_utc,
+                    "updated_at_utc": row.updated_at_utc,
+                }
+                for row in record_rows
+            )
+
+        alert_filter: ColumnElement[bool] = AlertRow.device_id.in_(device_ids)
+        if pet_ids:
+            alert_filter = or_(alert_filter, AlertRow.pet_id.in_(pet_ids))
+        alert_rows = self._session.execute(
+            select(
+                AlertRow.id,
+                AlertRow.device_id,
+                AlertRow.pet_id,
+                AlertRow.kind,
+                AlertRow.local_date,
+                AlertRow.state,
+                AlertRow.image_id,
+                AlertRow.confidence,
+                AlertRow.created_at_utc,
+                AlertRow.read_at_utc,
+            )
+            .where(alert_filter)
+            .order_by(AlertRow.created_at_utc)
+        ).all()
+        alerts = tuple(
+            {
+                "id": row.id,
+                "device_id": row.device_id,
+                "pet_id": row.pet_id,
+                "kind": row.kind,
+                "local_date": row.local_date,
+                "state": row.state,
+                "image_id": row.image_id,
+                "confidence": row.confidence,
+                "created_at_utc": row.created_at_utc,
+                "read_at_utc": row.read_at_utc,
+            }
+            for row in alert_rows
+        )
+
+        images: tuple[dict[str, Any], ...] = ()
+        if image_ids:
+            image_rows = self._session.execute(
+                select(
+                    ImageRow.id,
+                    ImageRow.device_id,
+                    ImageRow.rel_path,
+                    ImageRow.byte_size,
+                    ImageRow.sha256,
+                    ImageRow.captured_at_utc,
+                    ImageRow.local_date,
+                )
+                .where(ImageRow.id.in_(image_ids))
+                .order_by(ImageRow.local_date, ImageRow.captured_at_utc)
+            ).all()
+            images = tuple(
+                {
+                    "id": row.id,
+                    "device_id": row.device_id,
+                    "local_date": row.local_date,
+                    "captured_at_utc": row.captured_at_utc,
+                    "sha256": row.sha256,
+                    "byte_size": row.byte_size,
+                    "rel_path": row.rel_path,
+                }
+                for row in image_rows
+            )
+
+        return ExportSnapshot(pets=pets, shed_records=records, alerts=alerts, images=images)
+
     # ---- 删除 -------------------------------------------------------------
 
     def _exec_delete(self, statement: Any) -> int:
@@ -184,7 +322,7 @@ class AccountRepository:
             counts[name] = self._exec_delete(statement)
 
         # 先删引用方，再删被引用方；顺序错了 SQLite 的外键会直接拒绝。
-        feedback_filter = PortraitFeedbackRow.owner_id == owner_id
+        feedback_filter: ColumnElement[bool] = PortraitFeedbackRow.owner_id == owner_id
         if pet_ids:
             feedback_filter = or_(
                 feedback_filter,
