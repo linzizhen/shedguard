@@ -1,0 +1,58 @@
+# 蒙白期（蜕皮前发白）数据集调研 · 2026-11-30
+
+> 目的：找「守宫蒙白 / 蜕皮前」的公开标注数据，用来把两态分类器扩成三态。
+> 方法：直接调各平台公开 API（不登录），Roboflow Universe 经只读渲染代理访问。
+> 结论先说：**没有。** 全球公开数据集里不存在「蒙白期」这个类别的标注数据。
+
+## 一、平台逐个结论
+
+| 平台 | 怎么查的 | 结果 |
+|---|---|---|
+| **Roboflow Universe** | 关键词 `gecko shedding` / `leopard gecko` / `opaque` / `pre-shed` / `class:shedding` 等 15 组，经只读渲染抓取搜索结果与项目页 | **无**。命中的是：`gecko-breeds`（品种分类）、`snow-shedding`（雪，气象）、`vortex-shedding`（流体）、`pipe-cutter`（管道腐蚀）。没有任何项目带 `opaque` / `pre-shed` / `蒙白` 类 |
+| **HuggingFace Datasets** | API `search=` 8 个关键词 | **无**。`gecko` 命中的全是 LLM（Gecko-7B）、游戏数据、机器人仿真 |
+| **Kaggle** | API `datasets/list` 12 个关键词 + 数据集详情页 | **无蜕皮标注**。有两份「守宫图片」：`mcurzi/gecko-28000`（2.8 万张、8.17 GB、标签 `gecko-pretrain`，无说明）与 `vencerlanz09/reptiles-and-amphibians-image-dataset`（1.4 亿字节，物种分类） |
+| **Zenodo** | API 3 个关键词 | **无**。命中的是分类学论文插图与无关预印本 |
+| **Dryad** | API 3 个关键词 | 有一份相关研究数据：`10.5061/dryad.zgmsbcchd`（「The role of ecdysis in repair of an attachment system」），但是**实验测量数据**，不是图像集 |
+| **Figshare** | API 3 个关键词 | **无** |
+| **Google Dataset Search** | `gecko shedding dataset` | 只找到 **1 份**，就是我们已在用的 Roboflow `Gecko_1` |
+| **OpenAlex（论文）** | 3 个关键词 | 只有论文，没有数据集；且没有一篇做「蜕皮前视觉识别」 |
+| **GitHub** | API 3 个关键词 | 只有宠物记录 App（Gecko-Care、gecko-log、geckohub），无数据 |
+| **iNaturalist** | 观察数 + 观察字段 | 豹纹守宫 **3,246** 条带照片观察、睑虎科 **9,234** 条；**没有蜕皮字段**，全文搜 `shedding` 只有 10 条，且多是文字描述 |
+
+## 二、为什么找不到（结构性原因）
+
+1. **蒙白只持续 1–2 天**，而数据集是按「类别」收集的。爱好者会拍下那一两天，但不会凑成「带标注的蒙白集」上传到 Kaggle——没有动机，也没有工具。
+2. **公开数据集以「识别物种 / 检测物体」为主**。蜕皮是**状态**，不是物种；平台没有「状态数据集」这个品类。
+3. **Roboflow 上唯一相关的 `Gecko_1`（我们已在用）标的是「皮正在掉」**，不是「皮还完整、只是发白」。这两者在视觉上差一个量级。
+4. 蛇类玩家有大量「in blue / blue phase」照片，但同样**没有成型数据集**（Kaggle 搜 `snake blue phase` 零结果）。
+
+## 三、仍然可用的三条路（不需要自己养）
+
+### 路径 A：iNaturalist 挖掘（最现实）
+
+- 规模：豹纹守宫 3,246 条带照片观察、睑虎科 9,234 条；全部公开、许可多为 CC-BY-NC。
+- 做法：批量取缩略图 → 现检测器裁出守宫 → 现分类器打分 → 挑「白度偏高但置信度中等」的图 → **人工逐张确认是否蒙白**。
+- 成本：一次脚本 + 我逐张看图标注；预计能从几千张里捞出几十张真蒙白。
+- 限制：多为野外/上手照，不是饲养箱固定机位；许可 CC-BY-NC，只能内部验证，不能进对外交付物。
+
+### 路径 B：Kaggle `gecko-28000` 当无标注语料
+
+- 2.8 万张守宫图、8.17 GB，没人说明来源与标签。
+- 做法同上：用现模型筛「疑似蒙白」候选，再人工确认。
+- 风险：来源与许可不明，商用前必须查清；先当内部候选池。
+
+### 路径 C：自己的 Roboflow 账号内搜
+
+- `app.roboflow.com` 的搜索需要登录，我这边无法代查。
+- 你登录后在 Universe 搜 `opaque` / `pre-shed` 若发现项目，把链接发我，我按 `Gecko_1` 的流程 fork → 导出 → 评估。
+
+## 四、结论与建议
+
+- **不要等公开数据集**。三态（蒙白）的数据只能靠「挖 + 人工确认」或自采。
+- **优先级**：路径 A（iNat）> 路径 B（Kaggle）> 路径 C。
+- 判定标准不变：**至少 150 张真蒙白**才值得训三态；不到这个量，训出来也是过拟合。
+- 在拿到 150 张之前，产品叙事保持现在的口径：**只承诺「正在蜕皮」，不承诺提前预警**（`docs/demo.md` 已写）。
+
+## 五、复现
+
+本次调研全部用公开 API，脚本在 `.tmp`（不入库）：`dataset_probe.py`（HF/Kaggle/Zenodo/PWC/OpenAlex/iNat）、`roboflow_search.py`（Universe 关键词）、`roboflow_class_search.py`（类名搜索）、`dataset_probe2.py`（Kaggle 详情 / iNat 字段）、`dataset_probe3.py`（Dryad/Figshare/Google DS）、`dataset_probe4.py`（蛇类与规模）。
