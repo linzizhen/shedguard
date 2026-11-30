@@ -78,3 +78,6 @@ coverage*.json
 *.log
 *.zip
 .expo/
+
+# AgentTeams 运行状态（临时文件，不进仓库）
+.agent-teams/
