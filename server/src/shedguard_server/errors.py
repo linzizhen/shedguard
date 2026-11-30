@@ -20,6 +20,7 @@ class ErrorCode(StrEnum):
     CAMERA_UNAVAILABLE = "CAMERA_UNAVAILABLE"
     UNAUTHORIZED = "UNAUTHORIZED"
     RATE_LIMITED = "RATE_LIMITED"
+    SIGNING_UNAVAILABLE = "SIGNING_UNAVAILABLE"
     INTERNAL_ERROR = "INTERNAL_ERROR"
 
 
@@ -97,6 +98,13 @@ class RateLimitedError(ApiError):
 
     code = ErrorCode.RATE_LIMITED
     status_code = 429
+
+
+class SigningUnavailableError(ApiError):
+    """未配置 `secret_key`，无法签发短时媒体令牌；此时不应退化成「不校验」。"""
+
+    code = ErrorCode.SIGNING_UNAVAILABLE
+    status_code = 503
 
 
 class InternalError(ApiError):

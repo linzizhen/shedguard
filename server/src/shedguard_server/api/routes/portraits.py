@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from shedguard_server.api.dependencies import (
     get_current_user,
     get_image_repository,
+    get_media_signer,
     get_metric_repository,
     get_pet_repository,
     get_portrait_feedback_repository,
@@ -22,11 +23,10 @@ from shedguard_server.api.dependencies import (
     get_storage,
     get_user_repository,
 )
+from shedguard_server.api.media_auth import resolve_media_viewer
 from shedguard_server.config import Settings
 from shedguard_server.domain.portrait import PortraitSetting, PortraitShot
 from shedguard_server.domain.user import User
-from shedguard_server.errors import UnauthorizedError
-from shedguard_server.infra.auth import hash_token
 from shedguard_server.infra.repository import (
     FrameMetricRepository,
     ImageRepository,
@@ -37,6 +37,7 @@ from shedguard_server.infra.repository import (
     PushDeviceRepository,
     UserRepository,
 )
+from shedguard_server.infra.signing import MediaTokenSigner
 from shedguard_server.infra.storage import LocalStorage
 from shedguard_server.services.portraits import PortraitService
 
@@ -199,18 +200,11 @@ def get_portrait_image(
     service: Annotated[PortraitService, Depends(get_portrait_service)],
     users: Annotated[UserRepository, Depends(get_user_repository)],
     settings: Annotated[Settings, Depends(get_settings)],
+    signer: Annotated[MediaTokenSigner, Depends(get_media_signer)],
 ) -> Response:
-    # 与图片一致：<Image> 组件不能加请求头，允许用查询参数传令牌。
-    owner_id: str | None = None
-    if settings.auth_enabled:
-        raw = request.query_params.get("token", "")
-        if not raw:
-            scheme, _, credential = request.headers.get("authorization", "").partition(" ")
-            raw = credential.strip() if scheme.lower() == "bearer" else ""
-        resolved = users.find_by_token_hash(hash_token(raw)) if raw else None
-        if resolved is None:
-            raise UnauthorizedError("需要访问令牌")
-        owner_id = resolved.id
+    # 优先级：Bearer 头 → 短时 media_token → 旧版 ?token=（仅为兼容保留）。
+    viewer = resolve_media_viewer(request, settings=settings, users=users, signer=signer)
+    owner_id = viewer.id if viewer is not None else None
     payload = service.read_image(shot_id, owner_id=owner_id)
     return Response(
         content=payload,
