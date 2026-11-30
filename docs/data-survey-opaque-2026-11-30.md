@@ -56,3 +56,16 @@
 ## 五、复现
 
 本次调研全部用公开 API，脚本在 `.tmp`（不入库）：`dataset_probe.py`（HF/Kaggle/Zenodo/PWC/OpenAlex/iNat）、`roboflow_search.py`（Universe 关键词）、`roboflow_class_search.py`（类名搜索）、`dataset_probe2.py`（Kaggle 详情 / iNat 字段）、`dataset_probe3.py`（Dryad/Figshare/Google DS）、`dataset_probe4.py`（蛇类与规模）。
+
+## 六、已产出第一批候选（2026-11-30）
+
+新增 `server/scripts/mine_opaque.py`：iNat 取图 → 检测器裁守宫 → 分类器 + 白度打分 → 排序 → 拼图 + 审阅表。
+
+第一轮跑（300 条豹纹守宫观察）：
+
+- 下载 300 张，检出守宫 225 张，保留 120 张候选（过滤：检测把握 < 0.5 或主体占比 < 6% 的丢掉）。
+- 输出在 `data/opaque_review/`：`candidates/`（120 张裁剪图）、`sheets/`（6 张拼图，每张 20 格）、`review.csv`（含许可与指标）、`review.md`（审阅说明）。
+- 排序按「白度」优先，所以**白化 / 暴雪等浅色基因会排在最前面**——它们不是蒙白，需要人眼剔除。这正是「人工确认」不可避免的地方。
+
+Kaggle 路径现状：匿名下载返回 **404**，必须登录。已在 `data/opaque_review/kaggle_drop/README.txt` 写好两条取数方式（浏览器下载解压 / 提供 kaggle.json）；拿到图后同一条脚本 `--dir` 即可分析。
+
