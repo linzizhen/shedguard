@@ -564,6 +564,7 @@ curl.exe -X PUT http://127.0.0.1:8000/api/v1/shed-events/cam-1/2026-11-05 -H "Co
 | `GET /api/v1/users/me` | 校验令牌并返回当前账号 |
 | `DELETE /api/v1/users/me` | **删除当前账号及其名下全部数据**：宠物、蜕皮记录、提醒、推送设备、摄像头（含加密凭据）、萌照与反馈、贡献样本，以及关联的图片文件与衍生指标/状态；返回 204，之后同一 token 一律 401 |
 | `GET /api/v1/users/me/export` | **导出当前账号的全部数据**（zip）：`README.txt`、`pets.json`、`shed_records.json`、`alerts.json`、`images.json`（照片清单）与 `images/<日期>/<id>.jpg` 原图；原图不重新编码，临时包在响应结束后自动删除 |
+| `POST /api/v1/users/me/media-token` | 签发 **5 分钟短时媒体令牌**（`user_id.exp.sig`，HMAC-SHA256），供 `<img>` / `<Image>` 用 `?media_token=` 读图；未配置 `SHEDGUARD_SECRET_KEY` 时返回 503 `SIGNING_UNAVAILABLE` |
 
 - 服务端只保存令牌的 `sha256`，明文令牌仅存于客户端。
 - 除 `knowledge` / `risk` / `healthz` 外，业务接口都要求 `Authorization: Bearer <token>`。
