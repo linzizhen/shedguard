@@ -507,14 +507,43 @@ class UserRepository:
         )
         return _to_user(row) if row is not None else None
 
+    def find_by_recovery_hash(self, recovery_hash: str) -> User | None:
+        """按恢复码摘要找回账号；空摘要直接返回 None，绝不让空码匹配到人。"""
+        if not recovery_hash:
+            return None
+        row = self._session.scalar(
+            select(UserRow).where(UserRow.recovery_hash == recovery_hash)
+        )
+        return _to_user(row) if row is not None else None
+
     def get(self, user_id: str) -> User | None:
         row = self._session.get(UserRow, user_id)
         return _to_user(row) if row is not None else None
 
-    def add(self, user: User, token_hash: str) -> None:
+    def add(self, user: User, token_hash: str, recovery_hash: str = "") -> None:
         row = _to_user_row(user)
         row.token_hash = token_hash
+        row.recovery_hash = recovery_hash or None
         self._session.add(row)
+        self._session.commit()
+
+    def rotate_credentials(
+        self, user_id: str, *, token_hash: str, recovery_hash: str
+    ) -> None:
+        """换发令牌与恢复码；旧的令牌与旧恢复码同时失效。"""
+        row = self._session.get(UserRow, user_id)
+        if row is None:
+            return
+        row.token_hash = token_hash
+        row.recovery_hash = recovery_hash or None
+        self._session.commit()
+
+    def set_recovery_hash(self, user_id: str, recovery_hash: str) -> None:
+        """只换恢复码，不动令牌——已登录用户生成新恢复码时用。"""
+        row = self._session.get(UserRow, user_id)
+        if row is None:
+            return
+        row.recovery_hash = recovery_hash or None
         self._session.commit()
 
     def touch(self, user: User, *, at: datetime) -> None:

@@ -54,6 +54,16 @@ export async function ensureToken(): Promise<string> {
   return inflight;
 }
 
+/**
+ * 写入一个已知令牌（用恢复码换回账号后调用）。
+ * 与 `ensureToken` 不同：这里不注册新账号，只接受服务端发回来的那个。
+ */
+export async function saveToken(raw: string): Promise<void> {
+  cached = raw;
+  inflight = null;
+  await AsyncStorage.setItem(TOKEN_KEY, raw);
+}
+
 /** 清空本地令牌（收到 401 或用户在设置页重置身份时）。 */
 export async function resetToken(): Promise<void> {
   cached = null;

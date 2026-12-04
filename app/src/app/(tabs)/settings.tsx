@@ -27,7 +27,7 @@ import {
 } from '@/components/ui';
 import { useEnablePush } from '@/hooks/useAlerts';
 import { usePets } from '@/hooks/usePets';
-import { deleteAccount } from '@/lib/account';
+import { deleteAccount, issueRecoveryCode, recoverAccount } from '@/lib/account';
 import { ensureToken, resetToken } from '@/lib/auth';
 import { saveDeviceId, useDeviceId } from '@/lib/deviceId';
 import { saveServerUrl, useServerUrl } from '@/lib/serverUrl';
@@ -42,6 +42,7 @@ export default function ProfileScreen() {
   const { state, enable, isPending } = useEnablePush();
 
   const [deviceDraft, setDeviceDraft] = useState('');
+  const [recoveryDraft, setRecoveryDraft] = useState('');
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [addressDraft, setAddressDraft] = useState('');
   const [savedHint, setSavedHint] = useState<string | null>(null);
@@ -85,6 +86,32 @@ export default function ProfileScreen() {
     }
     queryClient.clear();
     setSavedHint('已换了一个新身份，原来的档案看不到了');
+  }
+
+  async function handleIssueRecovery() {
+    try {
+      const code = await issueRecoveryCode();
+      Alert.alert(
+        '恢复码（只显示这一次）',
+        `抄下来收好：\n\n${code}\n\n换手机或清缓存后，用它换回账号。旧码已作废。`,
+      );
+    } catch {
+      setSavedHint('生成恢复码失败，稍后再试');
+    }
+  }
+
+  async function handleRecover() {
+    const code = recoveryDraft.trim();
+    if (code === '') return;
+    try {
+      const next = await recoverAccount(code);
+      setRecoveryDraft('');
+      queryClient.clear();
+      setSavedHint('已找回账号，原来的档案回来了');
+      Alert.alert('已找回', `新的恢复码：\n\n${next}\n\n请重新抄下来，旧码已作废。`);
+    } catch {
+      setSavedHint('恢复码无效或已经用过，请检查后再试');
+    }
   }
 
   async function performDeleteAccount() {
@@ -238,6 +265,17 @@ export default function ProfileScreen() {
               onChangeText={setAddressDraft}
             />
             <PrimaryButton title="保存地址" onPress={() => void handleSaveAddress()} />
+            <Hint>换手机或清缓存会丢数据。先生成恢复码抄下来，换机后用它换回账号。</Hint>
+            <SecondaryButton title="生成新的恢复码" onPress={() => void handleIssueRecovery()} />
+            <Field
+              label="恢复码（XXXX-XXXX-XXXX）"
+              placeholder="找回时填这里"
+              autoCapitalize="characters"
+              autoCorrect={false}
+              value={recoveryDraft}
+              onChangeText={setRecoveryDraft}
+            />
+            <SecondaryButton title="用恢复码找回账号" onPress={() => void handleRecover()} />
             <SecondaryButton
               title="重置身份（会看不到原来的档案）"
               onPress={() => void handleReset()}

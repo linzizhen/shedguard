@@ -13,6 +13,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Response
 from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
 from shedguard_server.api.dependencies import (
@@ -22,9 +23,14 @@ from shedguard_server.api.dependencies import (
     get_user_repository,
 )
 from shedguard_server.domain.user import User
-from shedguard_server.errors import SigningUnavailableError
+from shedguard_server.errors import SigningUnavailableError, UnauthorizedError
 from shedguard_server.ids import new_request_id
-from shedguard_server.infra.auth import hash_token, new_token
+from shedguard_server.infra.auth import (
+    hash_recovery_code,
+    hash_token,
+    new_recovery_code,
+    new_token,
+)
 from shedguard_server.infra.repository import UserRepository
 from shedguard_server.infra.signing import MediaTokenSigner
 from shedguard_server.services.account import AccountService
@@ -46,11 +52,59 @@ def serialize_user(user: User) -> dict[str, Any]:
 def register_anonymous(
     users: Annotated[UserRepository, Depends(get_user_repository)],
 ) -> JSONResponse:
-    """新建一个匿名账号；明文令牌只在这里返回一次。"""
+    """新建一个匿名账号；明文令牌与恢复码只在这里返回一次。"""
     token = new_token()
+    recovery_code = new_recovery_code()
     user = User(id=new_request_id(), created_at_utc=datetime.now(UTC))
-    users.add(user, hash_token(token))
-    return JSONResponse({"user_id": user.id, "token": token}, status_code=201)
+    users.add(user, hash_token(token), hash_recovery_code(recovery_code))
+    return JSONResponse(
+        {"user_id": user.id, "token": token, "recovery_code": recovery_code},
+        status_code=201,
+    )
+
+
+class RecoverRequest(BaseModel):
+    """用恢复码换回账号；`recovery_code` 允许带分隔符或小写。"""
+
+    recovery_code: str = Field(min_length=8, max_length=64)
+
+
+@router.post("/recover")
+def recover_account(
+    body: RecoverRequest,
+    users: Annotated[UserRepository, Depends(get_user_repository)],
+) -> dict[str, Any]:
+    """用恢复码换发新令牌与新恢复码（旧的令牌与旧码同时失效）。
+
+    为什么两个都换：恢复码一旦被使用，说明它已经离开过设备（抄写、截图、传阅），
+    继续有效等于留一把备用钥匙。换发后旧码立即作废，用户拿到新的再保存一次。
+    """
+    user = users.find_by_recovery_hash(hash_recovery_code(body.recovery_code))
+    if user is None:
+        raise UnauthorizedError("恢复码无效")
+    token = new_token()
+    recovery_code = new_recovery_code()
+    users.rotate_credentials(
+        user.id,
+        token_hash=hash_token(token),
+        recovery_hash=hash_recovery_code(recovery_code),
+    )
+    return {
+        "user_id": user.id,
+        "token": token,
+        "recovery_code": recovery_code,
+    }
+
+
+@router.post("/me/recovery-code")
+def issue_recovery_code(
+    user: Annotated[User, Depends(get_current_user)],
+    users: Annotated[UserRepository, Depends(get_user_repository)],
+) -> dict[str, Any]:
+    """在已登录状态下生成新的恢复码；旧恢复码立即作废，令牌保持不变。"""
+    recovery_code = new_recovery_code()
+    users.set_recovery_hash(user.id, hash_recovery_code(recovery_code))
+    return {"recovery_code": recovery_code}
 
 
 @router.get("/me")
