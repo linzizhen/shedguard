@@ -26,6 +26,9 @@ class UserRow(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    recovery_hash: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, unique=True
+    )
     created_at_utc: Mapped[str] = mapped_column(String(40), nullable=False)
     last_seen_at_utc: Mapped[str | None] = mapped_column(String(40), nullable=True)
 
