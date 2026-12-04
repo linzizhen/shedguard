@@ -560,7 +560,9 @@ curl.exe -X PUT http://127.0.0.1:8000/api/v1/shed-events/cam-1/2026-11-05 -H "Co
 
 | 接口 | 说明 |
 |---|---|
-| `POST /api/v1/users/anonymous` | 领取匿名账号，返回 `{"user_id", "token"}`；`token` 只返回这一次 |
+| `POST /api/v1/users/anonymous` | 领取匿名账号，返回 `{"user_id", "token", "recovery_code"}`；`token` 与 `recovery_code` 只返回这一次 |
+| `POST /api/v1/users/recover` | 用恢复码换回账号：返回**新** `token` 与**新** `recovery_code`，旧令牌与旧码同时失效；恢复码大小写、分隔符不敏感 |
+| `POST /api/v1/users/me/recovery-code` | 已登录状态下生成新的恢复码（旧码作废，令牌不变） |
 | `GET /api/v1/users/me` | 校验令牌并返回当前账号 |
 | `DELETE /api/v1/users/me` | **删除当前账号及其名下全部数据**：宠物、蜕皮记录、提醒、推送设备、摄像头（含加密凭据）、萌照与反馈、贡献样本，以及关联的图片文件与衍生指标/状态；返回 204，之后同一 token 一律 401 |
 | `GET /api/v1/users/me/export` | **导出当前账号的全部数据**（zip）：`README.txt`、`pets.json`、`shed_records.json`、`alerts.json`、`images.json`（照片清单）与 `images/<日期>/<id>.jpg` 原图；原图不重新编码，临时包在响应结束后自动删除 |
