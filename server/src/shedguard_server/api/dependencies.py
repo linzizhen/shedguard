@@ -32,6 +32,7 @@ from shedguard_server.infra.repository import (
     PushDeviceRepository,
     SheddingStateRepository,
     ShedRecordRepository,
+    StateCorrectionRepository,
     UserRepository,
 )
 from shedguard_server.infra.signing import MediaTokenSigner
@@ -210,3 +211,9 @@ def get_media_signer(
 ) -> MediaTokenSigner:
     """媒体令牌签名器；`secret_key` 为空时 `available` 为 False，接口应回 503。"""
     return MediaTokenSigner(settings.secret_key)
+
+
+def get_state_correction_repository(
+    session: Annotated[Session, Depends(get_session)],
+) -> StateCorrectionRepository:
+    return StateCorrectionRepository(session)

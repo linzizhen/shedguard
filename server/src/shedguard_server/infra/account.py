@@ -37,6 +37,7 @@ from shedguard_server.infra.tables import (
     SheddingStateRow,
     ShedEventRow,
     ShedRecordRow,
+    StateCorrectionRow,
     UserRow,
 )
 
@@ -64,6 +65,7 @@ class ExportSnapshot:
     shed_records: tuple[dict[str, Any], ...] = ()
     alerts: tuple[dict[str, Any], ...] = ()
     images: tuple[dict[str, Any], ...] = ()
+    corrections: tuple[dict[str, Any], ...] = ()
 
 
 class AccountRepository:
@@ -300,7 +302,41 @@ class AccountRepository:
                 for row in image_rows
             )
 
-        return ExportSnapshot(pets=pets, shed_records=records, alerts=alerts, images=images)
+        return ExportSnapshot(
+            pets=pets,
+            shed_records=records,
+            alerts=alerts,
+            images=images,
+            corrections=self._corrections(owner_id),
+        )
+
+    def _corrections(self, owner_id: str) -> tuple[dict[str, Any], ...]:
+        """用户对判定的纠错；导出时一并带走，销毁时一并删除。"""
+        rows = self._session.execute(
+            select(
+                StateCorrectionRow.id,
+                StateCorrectionRow.image_id,
+                StateCorrectionRow.predicted_state,
+                StateCorrectionRow.corrected_state,
+                StateCorrectionRow.confidence,
+                StateCorrectionRow.note,
+                StateCorrectionRow.created_at_utc,
+            )
+            .where(StateCorrectionRow.owner_id == owner_id)
+            .order_by(StateCorrectionRow.created_at_utc)
+        ).all()
+        return tuple(
+            {
+                "id": row.id,
+                "image_id": row.image_id,
+                "predicted_state": row.predicted_state,
+                "corrected_state": row.corrected_state,
+                "confidence": row.confidence,
+                "note": row.note,
+                "created_at_utc": row.created_at_utc,
+            }
+            for row in rows
+        )
 
     # ---- 删除 -------------------------------------------------------------
 
@@ -375,6 +411,11 @@ class AccountRepository:
             delete(ContributionSettingRow).where(ContributionSettingRow.owner_id == owner_id),
         )
         run("cameras", delete(CameraRow).where(CameraRow.owner_id == owner_id))
+        # 纠错引用 images，必须在删图片之前清掉。
+        run(
+            "state_corrections",
+            delete(StateCorrectionRow).where(StateCorrectionRow.owner_id == owner_id),
+        )
         # 宠物在 alerts / portraits / records / devices 之后删。
         if pet_ids:
             run("pets", delete(PetRow).where(PetRow.owner_id == owner_id))

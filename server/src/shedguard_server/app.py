@@ -480,6 +480,7 @@ def create_app(settings: Settings | None = None, *, create_data_dir: bool = True
     app.include_router(analysis.router)
     app.include_router(shedding.router)
     app.include_router(shedding.series_router)
+    app.include_router(shedding.corrections_router)
     app.include_router(pets.router)
     app.include_router(knowledge.router)
     app.include_router(risk.router)

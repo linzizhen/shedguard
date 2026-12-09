@@ -13,6 +13,7 @@ import type {
   ShedRecord,
   ShedRecordInput,
   ShedRecordListResponse,
+  ShedState,
 } from '@/lib/types';
 
 export function useShedRecords(petId: string | null) {
@@ -101,5 +102,31 @@ export async function checkPhoto(petId: string, uri: string): Promise<CheckPhoto
   return apiFetch<CheckPhotoResult>(`/api/v1/pets/${petId}/check-photo`, {
     method: 'POST',
     body: form,
+  });
+}
+
+/** 纠错：告诉服务端「其实是怎样」；同一张图重复提交即覆盖。 */
+export interface CorrectionResult {
+  id: string;
+  image_id: string;
+  predicted_state: string;
+  corrected_state: string;
+  model_was_wrong: boolean;
+  note: string | null;
+}
+
+export function useSubmitCorrection() {
+  return useMutation({
+    mutationFn: ({
+      imageId,
+      correctedState,
+    }: {
+      imageId: string;
+      correctedState: ShedState;
+    }) =>
+      apiFetch<CorrectionResult>(`/api/v1/shedding/${imageId}/correction`, {
+        method: 'POST',
+        body: JSON.stringify({ corrected_state: correctedState }),
+      }),
   });
 }

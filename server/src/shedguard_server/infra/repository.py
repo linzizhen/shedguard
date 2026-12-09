@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -18,6 +18,7 @@ from shedguard_server.domain.contribution import (
     ContributionSample,
     ContributionSetting,
 )
+from shedguard_server.domain.correction import Correction
 from shedguard_server.domain.models import (
     FrameMetric,
     ImageRecord,
@@ -47,6 +48,7 @@ from shedguard_server.infra.tables import (
     SheddingStateRow,
     ShedEventRow,
     ShedRecordRow,
+    StateCorrectionRow,
     UserRow,
 )
 
@@ -551,6 +553,88 @@ class UserRepository:
         if row is not None:
             row.last_seen_at_utc = at.isoformat()
             self._session.commit()
+
+
+class StateCorrectionRepository:
+    """state_corrections 表的读写；同一用户对同一张图只有一条（覆盖写）。"""
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def find(self, image_id: str, owner_id: str) -> Correction | None:
+        row = self._session.scalar(
+            select(StateCorrectionRow).where(
+                StateCorrectionRow.image_id == image_id,
+                StateCorrectionRow.owner_id == owner_id,
+            )
+        )
+        return _to_correction(row) if row is not None else None
+
+    def upsert(self, correction: Correction) -> Correction:
+        existing = self._session.scalar(
+            select(StateCorrectionRow).where(
+                StateCorrectionRow.image_id == correction.image_id,
+                StateCorrectionRow.owner_id == correction.owner_id,
+            )
+        )
+        if existing is None:
+            self._session.add(_to_correction_row(correction))
+        else:
+            # 用户改主意：只换结论与备注，保留首次提交时间之前的信息不动。
+            existing.corrected_state = correction.corrected_state
+            existing.note = correction.note
+            existing.created_at_utc = correction.created_at_utc.isoformat()
+        self._session.commit()
+        stored = self.find(correction.image_id, correction.owner_id)
+        if stored is None:  # pragma: no cover - 提交后必然能读回
+            msg = "纠错写入后读不回"
+            raise RuntimeError(msg)
+        return stored
+
+    def list_for_owner(self, owner_id: str, limit: int = 100) -> list[Correction]:
+        rows = self._session.scalars(
+            select(StateCorrectionRow)
+            .where(StateCorrectionRow.owner_id == owner_id)
+            .order_by(StateCorrectionRow.created_at_utc.desc())
+            .limit(limit)
+        ).all()
+        return [_to_correction(row) for row in rows]
+
+    def delete_for_owner(self, owner_id: str) -> None:
+        """账号删除时清空；提交时机由调用方决定。"""
+        self._session.execute(
+            delete(StateCorrectionRow).where(StateCorrectionRow.owner_id == owner_id)
+        )
+
+
+def _to_correction(row: StateCorrectionRow) -> Correction:
+    return Correction(
+        id=row.id,
+        image_id=row.image_id,
+        owner_id=row.owner_id,
+        predicted_state=row.predicted_state,
+        corrected_state=row.corrected_state,
+        confidence=row.confidence,
+        quality_reason=row.quality_reason,
+        pipeline_signature=row.pipeline_signature,
+        note=row.note,
+        created_at_utc=_parse_utc(row.created_at_utc),
+    )
+
+
+def _to_correction_row(correction: Correction) -> StateCorrectionRow:
+    return StateCorrectionRow(
+        id=correction.id,
+        image_id=correction.image_id,
+        owner_id=correction.owner_id,
+        predicted_state=correction.predicted_state,
+        corrected_state=correction.corrected_state,
+        confidence=correction.confidence,
+        quality_reason=correction.quality_reason,
+        pipeline_signature=correction.pipeline_signature,
+        note=correction.note,
+        created_at_utc=correction.created_at_utc.isoformat(),
+    )
 
 
 class PetRepository:
