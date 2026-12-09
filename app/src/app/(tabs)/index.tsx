@@ -28,7 +28,7 @@ import {
 import { useAlerts } from '@/hooks/useAlerts';
 import { usePets } from '@/hooks/usePets';
 import { usePortraitToday } from '@/hooks/usePortraits';
-import { checkPhoto, pickCheckPhoto, takeCheckPhoto } from '@/hooks/useShed';
+import { checkPhoto, pickCheckPhoto, takeCheckPhoto, useSubmitCorrection } from '@/hooks/useShed';
 import { portraitUrl } from '@/lib/auth';
 import { alertTitle, resultCopy } from '@/lib/resultCopy';
 import { useServerUrl } from '@/lib/serverUrl';
@@ -59,6 +59,13 @@ const TONE_LABEL: Record<string, string> = {
   unclear: '先重拍',
 };
 
+/** 纠错选项：只给三种真值，不含「看不清」（那是放弃判断，不是真值） */
+const CORRECTION_CHOICES: readonly { state: ShedState; label: string }[] = [
+  { state: 'shedding', label: '其实正在蜕皮' },
+  { state: 'opaque', label: '其实已经发白（蒙白）' },
+  { state: 'normal', label: '其实没在蜕皮' },
+];
+
 /** 把 ISO 时间转成「今天 08:24 / 11月18日 08:24」 */
 function shortMoment(iso: string | null): string {
   if (!iso) return '';
@@ -81,6 +88,9 @@ export default function HomeScreen() {
   const [selectedPetId, setSelectedPetId] = useState<string | null>(null);
   const [lastResult, setLastResult] = useState<CheckPhotoResult | null>(null);
   const [showDetail, setShowDetail] = useState(false);
+  const [correctionOpen, setCorrectionOpen] = useState(false);
+  const [correctionDone, setCorrectionDone] = useState(false);
+  const correction = useSubmitCorrection();
   const [errorText, setErrorText] = useState<string | null>(null);
 
   const checkMutation = useMutation({
@@ -89,6 +99,8 @@ export default function HomeScreen() {
       setErrorText(null);
       setLastResult(data);
       setShowDetail(false);
+      setCorrectionOpen(false);
+      setCorrectionDone(false);
     },
     onError: (error: Error) => {
       const message = error.message ?? '';
@@ -121,6 +133,17 @@ export default function HomeScreen() {
     const uri = source === 'camera' ? await takeCheckPhoto() : await pickCheckPhoto();
     if (!uri) return;
     checkMutation.mutate({ petId: activePetId, uri });
+  }
+
+  async function submitCorrection(state: ShedState) {
+    if (!lastResult) return;
+    try {
+      await correction.mutateAsync({ imageId: lastResult.image_id, correctedState: state });
+      setCorrectionOpen(false);
+      setCorrectionDone(true);
+    } catch {
+      setErrorText('没记上，稍后再试一次。');
+    }
   }
 
   if (serverUrl === '') {
@@ -284,6 +307,34 @@ export default function HomeScreen() {
               color={colors.faintForeground}
             />
           </Pressable>
+
+          {/* 纠错：判错时用户能立刻纠正，既救信任，也是唯一的高质量训练数据来源 */}
+          {correctionDone ? (
+            <Hint>已记下你的判断，谢谢。以后会照这个改进。</Hint>
+          ) : correctionOpen ? (
+            <View style={styles.correctBox}>
+              <Hint>那它其实是什么状态？</Hint>
+              <View style={styles.correctChoices}>
+                {CORRECTION_CHOICES.map((choice) => (
+                  <Pressable
+                    key={choice.state}
+                    disabled={correction.isPending}
+                    onPress={() => void submitCorrection(choice.state)}
+                    accessibilityRole="button"
+                    style={({ pressed }) => [
+                      styles.correctChip,
+                      pressed && clayPress,
+                    ]}
+                  >
+                    <Text style={styles.correctChipText}>{choice.label}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              <TextLink title="算了，不改了" onPress={() => setCorrectionOpen(false)} />
+            </View>
+          ) : (
+            <TextLink title="它判错了？" onPress={() => setCorrectionOpen(true)} />
+          )}
 
           {showDetail ? (
             <View style={styles.detailBox}>
@@ -480,6 +531,29 @@ const styles = StyleSheet.create({
   tipText: {
     ...type.note,
     flex: 1,
+    color: colors.body,
+  },
+  /** 纠错区：一行提示 + 三个可点选项，不用弹窗，避免打断 */
+  correctBox: {
+    gap: space.sm,
+    paddingTop: space.xs,
+  },
+  correctChoices: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: space.sm,
+  },
+  correctChip: {
+    minHeight: 38,
+    paddingHorizontal: space.lg,
+    justifyContent: 'center',
+    borderRadius: radius.pill,
+    borderWidth: hairline,
+    borderColor: colors.border,
+    backgroundColor: colors.card,
+  },
+  correctChipText: {
+    ...type.note,
     color: colors.body,
   },
   resultActions: {

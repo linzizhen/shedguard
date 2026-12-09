@@ -30,6 +30,7 @@ import {
 } from '@/components/ui';
 import { useAlerts } from '@/hooks/useAlerts';
 import { usePets } from '@/hooks/usePets';
+import { PetPicker } from '@/components/PetPicker';
 import {
   useCreateShedRecord,
   useDeleteShedRecord,
@@ -53,13 +54,16 @@ export default function LogScreen() {
   const petsQuery = usePets();
   const deviceId = useDeviceId();
   const [formOpen, setFormOpen] = useState(false);
+  const [selectedPetId, setSelectedPetId] = useState<string | null>(null);
   const [startedOn, setStartedOn] = useState(todayIso());
   const [completed, setCompleted] = useState(false);
   const [notes, setNotes] = useState('');
   const [errorText, setErrorText] = useState<string | null>(null);
 
   const pets = petsQuery.data?.items ?? [];
-  const pet = pets[0] ?? null;
+  // 多宠物时按用户选择；选择失效（删了宠物/换了账号）或只有一只时退回第一只。
+  const pet =
+    pets.find((item) => item.id === selectedPetId) ?? pets[0] ?? null;
   const petId = pet?.id ?? '';
   const recordsQuery = useShedRecords(petId === '' ? null : petId);
   const alertsQuery = useAlerts({ petId: petId === '' ? null : petId, deviceId: deviceId || null });
@@ -131,6 +135,10 @@ export default function LogScreen() {
         title="蜕皮记录"
         subtitle={pet ? `${pet.name}的每一次蜕皮` : '每次蜕皮记一条'}
       />
+
+      {pets.length > 1 ? (
+        <PetPicker pets={pets} selectedId={petId} onSelect={setSelectedPetId} />
+      ) : null}
 
       {/* 组间节奏与 Screen 一致：24 的基础间距 + Group 的 16 = 40，避免叠成 64 */}
       <View style={styles.stack}>
