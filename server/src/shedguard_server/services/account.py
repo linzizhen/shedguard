@@ -54,6 +54,7 @@ class AccountService:
             archive.writestr("pets.json", _json(snapshot.pets))
             archive.writestr("shed_records.json", _json(snapshot.shed_records))
             archive.writestr("alerts.json", _json(snapshot.alerts))
+            archive.writestr("corrections.json", _json(snapshot.corrections))
             archive.writestr("images.json", _json(self._image_manifest(snapshot)))
             for item in snapshot.images:
                 rel_path = str(item["rel_path"])
@@ -106,6 +107,7 @@ def _readme(snapshot: ExportSnapshot) -> str:
         f"- pets.json          宠物档案（{len(snapshot.pets)} 条）\n"
         f"- shed_records.json  蜕皮记录（{len(snapshot.shed_records)} 条）\n"
         f"- alerts.json        提醒（{len(snapshot.alerts)} 条）\n"
+        f"- corrections.json   你对判定的纠错（{len(snapshot.corrections)} 条）\n"
         f"- images.json        照片清单（{len(snapshot.images)} 条），"
         "archived_as 指向本包内路径，为 null 表示原图已被清理\n"
         "- images/            原图，按拍摄日期分目录\n\n"

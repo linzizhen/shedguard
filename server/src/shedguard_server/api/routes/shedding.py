@@ -6,27 +6,38 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.concurrency import run_in_threadpool
+from pydantic import BaseModel, Field
 from starlette.responses import JSONResponse
 
 from shedguard_server.api.dependencies import (
+    get_current_user,
     get_detector,
     get_image_repository,
     get_settings,
     get_shedding_state_repository,
     get_state_classifier,
+    get_state_correction_repository,
     get_storage,
 )
 from shedguard_server.api.params import parse_day
 from shedguard_server.config import Settings
+from shedguard_server.domain.correction import Correction, is_wrong
 from shedguard_server.domain.detection import Detector
 from shedguard_server.domain.models import SheddingState
 from shedguard_server.domain.shedding import DailyState, ShedState, StateClassifier
-from shedguard_server.infra.repository import ImageRepository, SheddingStateRepository
+from shedguard_server.domain.user import User
+from shedguard_server.infra.repository import (
+    ImageRepository,
+    SheddingStateRepository,
+    StateCorrectionRepository,
+)
 from shedguard_server.infra.storage import LocalStorage
+from shedguard_server.services.corrections import CorrectionService
 from shedguard_server.services.shedding import SheddingReport, SheddingService
 
 router = APIRouter(prefix="/api/v1/shedding", tags=["shedding"])
 series_router = APIRouter(prefix="/api/v1/series", tags=["series"])
+corrections_router = APIRouter(prefix="/api/v1/corrections", tags=["corrections"])
 
 #: 浮点输出的小数位数。
 DECIMAL_PLACES = 4
@@ -54,6 +65,16 @@ def get_shedding_service(
         quality_max_saturated=settings.quality_max_saturated,
         quality_measure_size=settings.quality_measure_size,
     )
+
+
+def get_correction_service(
+    corrections: Annotated[
+        StateCorrectionRepository, Depends(get_state_correction_repository)
+    ],
+    images: Annotated[ImageRepository, Depends(get_image_repository)],
+    states: Annotated[SheddingStateRepository, Depends(get_shedding_state_repository)],
+) -> CorrectionService:
+    return CorrectionService(corrections, images, states)
 
 
 def _round(value: float | None) -> float | None:
@@ -91,6 +112,70 @@ async def classify_image(
     """对单张图判定蜕皮状态；同一张图重复调用会直接返回已有结果。"""
     state = await run_in_threadpool(service.analyze, image_id)
     return JSONResponse(serialize_state(state))
+
+
+class CorrectionRequest(BaseModel):
+    """提交纠错：`corrected_state` 只能是 normal / opaque / shedding。"""
+
+    corrected_state: str = Field(min_length=1, max_length=16)
+    note: str | None = Field(default=None, max_length=200)
+
+
+def serialize_correction(correction: Correction) -> dict[str, Any]:
+    return {
+        "id": correction.id,
+        "image_id": correction.image_id,
+        "predicted_state": correction.predicted_state,
+        "corrected_state": correction.corrected_state,
+        "model_was_wrong": is_wrong(
+            correction.predicted_state, correction.corrected_state
+        ),
+        "confidence": _round(correction.confidence),
+        "quality_reason": correction.quality_reason,
+        "note": correction.note,
+        "created_at_utc": correction.created_at_utc.isoformat(),
+    }
+
+
+@router.post("/{image_id}/correction", status_code=200)
+def submit_correction(
+    image_id: str,
+    body: CorrectionRequest,
+    service: Annotated[CorrectionService, Depends(get_correction_service)],
+    user: Annotated[User, Depends(get_current_user)],
+) -> dict[str, Any]:
+    """记录「其实是怎样」；同一张图重复提交即覆盖上一次的结论。"""
+    correction = service.submit(
+        image_id,
+        owner_id=user.id,
+        corrected_state=body.corrected_state,
+        note=body.note,
+    )
+    return serialize_correction(correction)
+
+
+@router.get("/{image_id}/correction")
+def get_correction(
+    image_id: str,
+    service: Annotated[CorrectionService, Depends(get_correction_service)],
+    user: Annotated[User, Depends(get_current_user)],
+) -> dict[str, Any]:
+    """返回当前用户对这张图的纠错；没有则 `correction` 为 null。"""
+    correction = service.get(image_id, owner_id=user.id)
+    return {
+        "correction": serialize_correction(correction) if correction is not None else None
+    }
+
+
+@corrections_router.get("")
+def list_corrections(
+    service: Annotated[CorrectionService, Depends(get_correction_service)],
+    user: Annotated[User, Depends(get_current_user)],
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+) -> dict[str, Any]:
+    """列出本账号的全部纠错，新的在前；用于统计模型准确率与挑训练样本。"""
+    items = service.list_for_owner(user.id, limit=limit)
+    return {"items": [serialize_correction(item) for item in items]}
 
 
 def _serialize_day(day: DailyState) -> dict[str, Any]:

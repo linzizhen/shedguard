@@ -393,6 +393,43 @@ class ContributionExportRow(Base):
         return f"ContributionExportRow(id={self.id!r}, filename={self.filename!r})"
 
 
+class StateCorrectionRow(Base):
+    """用户对某张图的判定纠错：用户自认为的真值，与模型输出分开存。
+
+    为什么不直接改 `shedding_states`：那一列是「模型当时说了什么」的事实记录，
+    改掉就再也算不出模型准不准。纠错是另一层事实——「用户说其实是怎样」，
+    两者并存才能既统计准确率、又把纠错样本喂给训练。
+    """
+
+    __tablename__ = "state_corrections"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    image_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("images.id"), nullable=False, index=True
+    )
+    owner_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=False, index=True
+    )
+    predicted_state: Mapped[str] = mapped_column(String(16), nullable=False)
+    corrected_state: Mapped[str] = mapped_column(String(16), nullable=False)
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    quality_reason: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    pipeline_signature: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at_utc: Mapped[str] = mapped_column(String(40), nullable=False)
+
+    __table_args__ = (
+        # 同一用户对同一张图只保留一条纠错；再提交就是覆盖（改了主意）。
+        UniqueConstraint("image_id", "owner_id", name="ux_state_corrections_image_owner"),
+    )
+
+    def __repr__(self) -> str:  # pragma: no cover - 仅调试用
+        return (
+            f"StateCorrectionRow(image={self.image_id!r}, "
+            f"{self.predicted_state!r}->{self.corrected_state!r})"
+        )
+
+
 class CameraRow(Base):
     """用户添加的摄像头（数据来源之一，与 ESP32 设备同构）。
 
