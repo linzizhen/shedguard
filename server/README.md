@@ -565,7 +565,10 @@ curl.exe -X PUT http://127.0.0.1:8000/api/v1/shed-events/cam-1/2026-11-05 -H "Co
 | `POST /api/v1/users/me/recovery-code` | 已登录状态下生成新的恢复码（旧码作废，令牌不变） |
 | `GET /api/v1/users/me` | 校验令牌并返回当前账号 |
 | `DELETE /api/v1/users/me` | **删除当前账号及其名下全部数据**：宠物、蜕皮记录、提醒、推送设备、摄像头（含加密凭据）、萌照与反馈、贡献样本，以及关联的图片文件与衍生指标/状态；返回 204，之后同一 token 一律 401 |
-| `GET /api/v1/users/me/export` | **导出当前账号的全部数据**（zip）：`README.txt`、`pets.json`、`shed_records.json`、`alerts.json`、`images.json`（照片清单）与 `images/<日期>/<id>.jpg` 原图；原图不重新编码，临时包在响应结束后自动删除 |
+| `POST /api/v1/shedding/{image_id}/correction` | **判错纠错**：`corrected_state` 只能是 `normal` / `opaque` / `shedding`（`unknown` 拒绝）；同一用户同一图覆盖写，返回 `predicted_state` 与 `model_was_wrong` |
+| `GET /api/v1/shedding/{image_id}/correction` | 读当前用户对这张图的纠错；没有则 `correction` 为 `null` |
+| `GET /api/v1/corrections` | 列出本账号全部纠错（新的在前，最多 500），用于统计准确率与挑训练样本 |
+| `GET /api/v1/users/me/export` | **导出当前账号的全部数据**（zip）：`README.txt`、`pets.json`、`shed_records.json`、`alerts.json`、`corrections.json`、`images.json`（照片清单）与 `images/<日期>/<id>.jpg` 原图；原图不重新编码，临时包在响应结束后自动删除 |
 | `POST /api/v1/users/me/media-token` | 签发 **5 分钟短时媒体令牌**（`user_id.exp.sig`，HMAC-SHA256），供 `<img>` / `<Image>` 用 `?media_token=` 读图；未配置 `SHEDGUARD_SECRET_KEY` 时返回 503 `SIGNING_UNAVAILABLE` |
 
 - 服务端只保存令牌的 `sha256`，明文令牌仅存于客户端。
