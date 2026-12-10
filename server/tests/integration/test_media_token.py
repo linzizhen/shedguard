@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
@@ -40,7 +41,8 @@ def _make_client(workdir: Path, *, secret_key: str) -> Iterator[TestClient]:
 
 @pytest.fixture()
 def auth_client(workdir: Path) -> Iterator[TestClient]:
-    yield from _make_client(workdir, secret_key="integration-secret")
+    # 必须是合法 Fernet 密钥：配置层启动时就会校验，非法值直接报错。
+    yield from _make_client(workdir, secret_key=Fernet.generate_key().decode("ascii"))
 
 
 @pytest.fixture()

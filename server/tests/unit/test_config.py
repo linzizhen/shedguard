@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+from cryptography.fernet import Fernet
 from pydantic import ValidationError
 
 from shedguard_server.config import Settings
@@ -113,3 +114,29 @@ def test_invalid_capture_window_rejected(
 
     with pytest.raises(ValidationError):
         Settings(_env_file=None)  # type: ignore[call-arg]
+
+
+def test_valid_fernet_secret_key_accepted(workdir: Path) -> None:
+    key = Fernet.generate_key().decode("ascii")
+    settings = Settings(_env_file=None, data_dir=workdir, secret_key=key)  # type: ignore[call-arg]
+    assert settings.secret_key == key
+
+
+def test_empty_secret_key_is_allowed(workdir: Path) -> None:
+    """默认空值合法：本地不接摄像头、不需要签媒体令牌时也能启动。"""
+    settings = Settings(_env_file=None, data_dir=workdir)  # type: ignore[call-arg]
+    assert settings.secret_key == ""
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "short-random-string",  # 本机真实踩过的：43 位普通随机串
+        "x" * 44,  # 长度对但不是 base64 的 Fernet 密钥
+        "not-a-key-at-all",
+    ],
+)
+def test_invalid_secret_key_rejected_at_startup(workdir: Path, bad: str) -> None:
+    """填了就必须合法：否则摄像头 / 媒体令牌接口会在运行时抛 500。"""
+    with pytest.raises(ValidationError, match="SHEDGUARD_SECRET_KEY"):
+        Settings(_env_file=None, data_dir=workdir, secret_key=bad)  # type: ignore[call-arg]
