@@ -57,6 +57,22 @@ export interface ShedCheckInput {
   stuck: boolean;
 }
 
+// ---------- 本周小结（/api/v1/weekly-summary） ----------
+
+export interface WeeklySummary {
+  /** 本周一（本地日期） */
+  start: string;
+  /** 本周日 */
+  end: string;
+  /** 有图片的不同日期数 */
+  photo_days: number;
+  photos: number;
+  analysed: number;
+  sheds_completed: number;
+  sheds_in_progress: number;
+  alerts: number;
+}
+
 export interface ShedRecordListResponse {
   items: ShedRecord[];
 }
@@ -301,4 +317,16 @@ export interface CameraTestResult {
   kind: string;
   detail: string;
   took_ms: number;
+}
+
+/** 摄像头今日状态（/api/v1/cameras/today）：frames_today=0 不等于一切正常 */
+export interface CameraTodayItem {
+  camera_id: string;
+  label: string;
+  status: CameraStatus;
+  enabled: boolean;
+  frames_today: number;
+  last_frame_at_utc: string | null;
+  gecko_seen: boolean;
+  last_error: string | null;
 }

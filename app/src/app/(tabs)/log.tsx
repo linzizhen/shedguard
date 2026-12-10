@@ -30,6 +30,7 @@ import {
 } from '@/components/ui';
 import { useAlerts } from '@/hooks/useAlerts';
 import { usePets } from '@/hooks/usePets';
+import { useWeeklySummary } from '@/hooks/useWeekly';
 import { PetPicker } from '@/components/PetPicker';
 import {
   useCheckShedRecord,
@@ -89,6 +90,8 @@ export default function LogScreen() {
 
   const records: ShedRecord[] = recordsQuery.data?.items ?? [];
   const latestAlert = alertsQuery.data?.items?.[0] ?? null;
+  const weeklyQuery = useWeeklySummary(0);
+  const weekly = weeklyQuery.data ?? null;
 
   async function save() {
     setErrorText(null);
@@ -205,6 +208,29 @@ export default function LogScreen() {
             </View>
             <Ionicons name="chevron-forward" size={17} color={colors.ghostForeground} />
           </Pressable>
+        ) : null}
+
+        {/* 本周小结（P39⑤）：四个数字，一句话说清这周发生了什么 */}
+        {weekly ? (
+          <Group title="这一周">
+            <View style={styles.weekStats}>
+              {[
+                { label: '拍到', value: `${weekly.photo_days} 天`, hint: `${weekly.photos} 张` },
+                { label: '看过', value: `${weekly.analysed} 次`, hint: '交给它判定' },
+                { label: '蜕皮', value: `${weekly.sheds_completed} 次`, hint: weekly.sheds_in_progress > 0 ? `${weekly.sheds_in_progress} 次进行中` : '都完成了' },
+                { label: '提醒', value: `${weekly.alerts} 条`, hint: '' },
+              ].map((item) => (
+                <View key={item.label} style={styles.weekCell}>
+                  <Hint>{item.label}</Hint>
+                  <Text style={styles.weekValue}>{item.value}</Text>
+                  {item.hint !== '' ? <Hint>{item.hint}</Hint> : null}
+                </View>
+              ))}
+            </View>
+            <Hint>
+              {weekly.start} 到 {weekly.end}
+            </Hint>
+          </Group>
         ) : null}
 
         {petId === '' ? (
@@ -397,6 +423,21 @@ export default function LogScreen() {
 const styles = StyleSheet.create({
   stack: {
     gap: space.xxl,
+  },
+  /** 本周小结：四格等宽，数字最大，标签与补充说明各一级 */
+  weekStats: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: space.lg,
+  },
+  weekCell: {
+    minWidth: 96,
+    flexGrow: 1,
+    gap: space.xxs,
+  },
+  weekValue: {
+    ...type.heading,
+    color: colors.foreground,
   },
   alertRow: {
     flexDirection: 'row',

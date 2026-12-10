@@ -20,6 +20,7 @@ from shedguard_server.api.ratelimit import EXEMPT_PATHS, TokenBucketLimiter, cli
 from shedguard_server.api.routes import (
     alerts,
     analysis,
+    camera_today,
     cameras,
     contributions,
     devices,
@@ -33,6 +34,7 @@ from shedguard_server.api.routes import (
     series,
     shedding,
     users,
+    weekly,
 )
 from shedguard_server.config import Settings
 from shedguard_server.domain.detection import Detector, NullDetector
@@ -490,5 +492,7 @@ def create_app(settings: Settings | None = None, *, create_data_dir: bool = True
     app.include_router(portraits.router)
     app.include_router(contributions.router)
     app.include_router(cameras.router)
+    app.include_router(camera_today.router)
+    app.include_router(weekly.router)
     _mount_web(app, settings)
     return app
