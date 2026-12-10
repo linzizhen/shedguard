@@ -21,6 +21,9 @@ dependencies = [
     "opencv-python-headless>=4.10",
     "onnxruntime>=1.20",
     "huggingface-hub>=0.24",
+    # 摄像头凭据加密（Fernet）与媒体令牌签名都用它；之前漏声明，只因本机 Anaconda
+    # 里恰好装着才没暴露，CI 的干净环境一装就缺。
+    "cryptography>=42",
 ]
 
 [project.optional-dependencies]
