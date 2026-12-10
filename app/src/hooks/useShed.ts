@@ -10,6 +10,7 @@ import { useServerUrl } from '@/lib/serverUrl';
 import { buildPhotoForm } from '@/lib/upload';
 import type {
   CheckPhotoResult,
+  ShedCheckInput,
   ShedRecord,
   ShedRecordInput,
   ShedRecordListResponse,
@@ -45,6 +46,21 @@ export function useUpdateShedRecord(petId: string) {
   return useMutation({
     mutationFn: ({ recordId, input }: { recordId: string; input: ShedRecordInput }) =>
       apiFetch<ShedRecord>(`/api/v1/pets/${petId}/shed-records/${recordId}`, {
+        method: 'PUT',
+        body: JSON.stringify(input),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['shed-records'] });
+    },
+  });
+}
+
+/** 蜕完检查：记录「皮脱落 / 脚趾干净 / 有没有卡皮」三个答案。 */
+export function useCheckShedRecord(petId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ recordId, input }: { recordId: string; input: ShedCheckInput }) =>
+      apiFetch<ShedRecord>(`/api/v1/pets/${petId}/shed-records/${recordId}/check`, {
         method: 'PUT',
         body: JSON.stringify(input),
       }),

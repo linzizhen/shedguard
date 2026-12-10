@@ -43,6 +43,18 @@ export interface ShedRecord {
   notes: string | null;
   created_at_utc: string;
   updated_at_utc: string;
+  /** 蜕完检查（P39④）：null 表示还没检查 */
+  check_clean: boolean | null;
+  check_toes: boolean | null;
+  check_stuck: boolean | null;
+  checked_at_utc: string | null;
+}
+
+/** 蜕完检查的三个答案：皮脱落了吗、脚趾干净吗、有没有卡皮 */
+export interface ShedCheckInput {
+  clean: boolean;
+  toes: boolean;
+  stuck: boolean;
 }
 
 export interface ShedRecordListResponse {
