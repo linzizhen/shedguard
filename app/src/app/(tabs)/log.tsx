@@ -32,6 +32,7 @@ import { useAlerts } from '@/hooks/useAlerts';
 import { usePets } from '@/hooks/usePets';
 import { PetPicker } from '@/components/PetPicker';
 import {
+  useCheckShedRecord,
   useCreateShedRecord,
   useDeleteShedRecord,
   useShedRecords,
@@ -43,6 +44,18 @@ import { alertTitle, recordLabel } from '@/lib/resultCopy';
 import { useServerUrl } from '@/lib/serverUrl';
 import { clayPress, colors, hairline, radius, space, type } from '@/lib/theme';
 import type { ShedRecord } from '@/lib/types';
+
+/** 蜕完检查的三问；顺序对应「皮是否全脱落 → 脚趾是否干净 → 有没有卡皮」 */
+const CHECK_QUESTIONS = [
+  { key: 'clean', label: '旧皮整张都脱落了吗？' },
+  { key: 'toes', label: '脚趾、尾尖、眼周都干净吗？' },
+  { key: 'stuck', label: '看到有没有卡住的皮？' },
+] as const;
+
+type CheckKey = (typeof CHECK_QUESTIONS)[number]['key'];
+type CheckDraft = Record<CheckKey, boolean | null>;
+
+const EMPTY_CHECK: CheckDraft = { clean: null, toes: null, stuck: null };
 
 function shortDate(iso: string): string {
   const [, month, day] = iso.split('-');
@@ -59,6 +72,8 @@ export default function LogScreen() {
   const [completed, setCompleted] = useState(false);
   const [notes, setNotes] = useState('');
   const [errorText, setErrorText] = useState<string | null>(null);
+  const [checkRecordId, setCheckRecordId] = useState<string | null>(null);
+  const [checkDraft, setCheckDraft] = useState<CheckDraft>(EMPTY_CHECK);
 
   const pets = petsQuery.data?.items ?? [];
   // 多宠物时按用户选择；选择失效（删了宠物/换了账号）或只有一只时退回第一只。
@@ -70,6 +85,7 @@ export default function LogScreen() {
   const createRecord = useCreateShedRecord(petId);
   const updateRecord = useUpdateShedRecord(petId);
   const deleteRecord = useDeleteShedRecord(petId);
+  const checkRecord = useCheckShedRecord(petId);
 
   const records: ShedRecord[] = recordsQuery.data?.items ?? [];
   const latestAlert = alertsQuery.data?.items?.[0] ?? null;
@@ -104,6 +120,28 @@ export default function LogScreen() {
       });
     } catch {
       Alert.alert('没改成', '网络好像不太顺，等一下再试。');
+    }
+  }
+
+  function startCheck(record: ShedRecord) {
+    setCheckRecordId(record.id);
+    // 已有值就带回上次的答案，用户只需改变化的那一项
+    setCheckDraft({
+      clean: record.check_clean,
+      toes: record.check_toes,
+      stuck: record.check_stuck,
+    });
+  }
+
+  async function saveCheck(record: ShedRecord) {
+    const { clean, toes, stuck } = checkDraft;
+    if (clean === null || toes === null || stuck === null) return;
+    try {
+      await checkRecord.mutateAsync({ recordId: record.id, input: { clean, toes, stuck } });
+      setCheckRecordId(null);
+      setCheckDraft(EMPTY_CHECK);
+    } catch {
+      Alert.alert('没保存上', '网络好像不太顺，等一下再试。');
     }
   }
 
@@ -248,6 +286,72 @@ export default function LogScreen() {
                           <Hint>蜕完于 {shortDate(record.completed_on)}</Hint>
                         ) : null}
                         {record.notes ? <Note>{record.notes}</Note> : null}
+
+                        {/* 蜕完检查（P39④）：只在「已蜕完但还没检查」时出现，问三个是与否 */}
+                        {record.completed_on && record.checked_at_utc === null ? (
+                          checkRecordId === record.id ? (
+                            <View style={styles.checkBox}>
+                              {CHECK_QUESTIONS.map((question) => (
+                                <View key={question.key} style={styles.checkRow}>
+                                  <Text style={styles.checkLabel}>{question.label}</Text>
+                                  <View style={styles.checkChoices}>
+                                    {[true, false].map((value) => {
+                                      const active = checkDraft[question.key] === value;
+                                      return (
+                                        <Pressable
+                                          key={String(value)}
+                                          onPress={() =>
+                                            setCheckDraft((draft) => ({
+                                              ...draft,
+                                              [question.key]: value,
+                                            }))
+                                          }
+                                          accessibilityRole="button"
+                                          accessibilityState={{ selected: active }}
+                                          style={[
+                                            styles.checkChip,
+                                            active && styles.checkChipActive,
+                                          ]}
+                                        >
+                                          <Text
+                                            style={[
+                                              styles.checkChipText,
+                                              active && styles.checkChipTextActive,
+                                            ]}
+                                          >
+                                            {value ? '是' : '否'}
+                                          </Text>
+                                        </Pressable>
+                                      );
+                                    })}
+                                  </View>
+                                </View>
+                              ))}
+                              <PrimaryButton
+                                title="保存检查结果"
+                                onPress={() => void saveCheck(record)}
+                                loading={checkRecord.isPending}
+                                disabled={
+                                  checkDraft.clean === null ||
+                                  checkDraft.toes === null ||
+                                  checkDraft.stuck === null
+                                }
+                              />
+                              <TextLink title="稍后再检查" onPress={() => setCheckRecordId(null)} />
+                            </View>
+                          ) : (
+                            <TextLink title="做个蜕完检查" onPress={() => startCheck(record)} />
+                          )
+                        ) : record.checked_at_utc !== null ? (
+                          <Hint>
+                            {record.check_stuck
+                              ? '检查过：有卡皮，建议加湿并复查脚趾'
+                              : record.check_toes
+                                ? '检查过：蜕得干净'
+                                : '检查过：脚趾有残留'}
+                          </Hint>
+                        ) : null}
+
                         <View style={styles.recordActions}>
                           {record.completed_on ? null : (
                             <Pressable
@@ -383,6 +487,47 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: space.sm,
     marginTop: space.sm,
+  },
+  /** 蜕完检查：三问各一行「问题 + 是/否」，最后一条主按钮 */
+  checkBox: {
+    gap: space.md,
+    paddingVertical: space.sm,
+  },
+  checkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space.md,
+  },
+  checkLabel: {
+    ...type.note,
+    flex: 1,
+    color: colors.body,
+  },
+  checkChoices: {
+    flexDirection: 'row',
+    gap: space.sm,
+  },
+  checkChip: {
+    minWidth: 52,
+    minHeight: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.pill,
+    borderWidth: hairline,
+    borderColor: colors.border,
+  },
+  checkChipActive: {
+    backgroundColor: colors.foreground,
+    borderColor: colors.foreground,
+  },
+  checkChipText: {
+    ...type.caption,
+    color: colors.mutedForeground,
+  },
+  checkChipTextActive: {
+    color: colors.onPrimary,
+    fontWeight: '700',
   },
   smallButton: {
     paddingHorizontal: space.md,

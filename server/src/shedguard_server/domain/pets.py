@@ -31,6 +31,12 @@ class ShedRecord:
     notes: str | None
     created_at_utc: datetime
     updated_at_utc: datetime
+    # 蜕完检查（P39④）：三项都为 True 才算「检查过且都没问题」；
+    # None 表示还没检查，App 据此决定要不要提问。
+    check_clean: bool | None = None
+    check_toes: bool | None = None
+    check_stuck: bool | None = None
+    checked_at_utc: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)

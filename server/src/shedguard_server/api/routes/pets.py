@@ -111,6 +111,12 @@ def serialize_record(record: ShedRecord) -> dict[str, Any]:
         "notes": record.notes,
         "created_at_utc": record.created_at_utc.isoformat(),
         "updated_at_utc": record.updated_at_utc.isoformat(),
+        "check_clean": record.check_clean,
+        "check_toes": record.check_toes,
+        "check_stuck": record.check_stuck,
+        "checked_at_utc": (
+            record.checked_at_utc.isoformat() if record.checked_at_utc else None
+        ),
     }
 
 
@@ -218,6 +224,34 @@ def update_shed_record(
         started_on=body.started_on,
         completed_on=body.completed_on,
         notes=body.notes,
+        owner_id=user.id,
+    )
+    return serialize_record(record)
+
+
+class ShedCheckRequest(BaseModel):
+    """蜕完检查的三个答案：皮脱落了吗、脚趾干净吗、有没有卡皮。"""
+
+    clean: bool
+    toes: bool
+    stuck: bool
+
+
+@router.put("/{pet_id}/shed-records/{record_id}/check")
+def check_shed_record(
+    pet_id: str,
+    record_id: str,
+    body: ShedCheckRequest,
+    service: Annotated[ShedRecordService, Depends(get_shed_record_service)],
+    user: Annotated[User, Depends(get_current_user)],
+) -> dict[str, Any]:
+    """记录蜕完检查；只允许对已经完成的蜕皮做检查。"""
+    record = service.record_check(
+        pet_id,
+        record_id,
+        clean=body.clean,
+        toes=body.toes,
+        stuck=body.stuck,
         owner_id=user.id,
     )
     return serialize_record(record)
