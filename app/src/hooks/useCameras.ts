@@ -10,6 +10,7 @@ import type {
   CameraItem,
   CameraListResponse,
   CameraTestResult,
+  CameraTodayItem,
   CameraUpdateInput,
 } from '@/lib/types';
 
@@ -19,6 +20,20 @@ export function useCameras() {
     queryKey: ['cameras', serverUrl],
     queryFn: () => apiFetch<CameraListResponse>('/api/v1/cameras'),
     enabled: serverUrl !== '',
+  });
+}
+
+/**
+ * 今天的抓拍情况：拍了几张、最后一张几点、画面里有没有守宫。
+ * 与摄像头配置分开查询，因为它每几分钟就会变，而配置几乎不变。
+ */
+export function useCameraToday() {
+  const serverUrl = useServerUrl();
+  return useQuery({
+    queryKey: ['cameras-today', serverUrl],
+    queryFn: () => apiFetch<{ items: CameraTodayItem[] }>('/api/v1/cameras/today'),
+    enabled: serverUrl !== '',
+    refetchInterval: 60_000,
   });
 }
 

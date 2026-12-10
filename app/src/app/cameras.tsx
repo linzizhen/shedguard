@@ -9,6 +9,7 @@ import { Badge, Divider, EmptyState, Marker, PrimaryButton, Screen } from '@/com
 import {
   useCameraSnapshot,
   useCameras,
+  useCameraToday,
   useDeleteCamera,
   useTestCamera,
 } from '@/hooks/useCameras';
@@ -31,6 +32,49 @@ function formatMoment(raw: string | null): string {
     return '还没拍过';
   }
   return raw.slice(0, 10);
+}
+
+function formatClock(raw: string | null): string {
+  if (!raw) return '';
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) return '';
+  return `${`${date.getHours()}`.padStart(2, '0')}:${`${date.getMinutes()}`.padStart(2, '0')}`;
+}
+
+/**
+ * 今天的抓拍情况。
+ * 关键是把两件事分开说：**今天一张都没拍**（可能坏了/没开机）vs **拍了但没看到守宫**
+ * （它躲起来了或机位偏了）。用户最容易把「没有提醒」误解成「一切正常」。
+ */
+function TodayRow({ label, frames, lastAt, geckoSeen }: {
+  label: string;
+  frames: number;
+  lastAt: string | null;
+  geckoSeen: boolean;
+}) {
+  let summary: string;
+  let tone: 'neutral' | 'success' | 'warning';
+  if (frames === 0) {
+    summary = '今天还没拍到画面';
+    tone = 'warning';
+  } else if (!geckoSeen) {
+    summary = `今天 ${frames} 张，但画面里没看到守宫`;
+    tone = 'warning';
+  } else {
+    summary = `今天 ${frames} 张，看到过守宫`;
+    tone = 'success';
+  }
+  return (
+    <View style={styles.todayRow}>
+      <View style={styles.todayText}>
+        <Text style={styles.label}>{label}</Text>
+        <Text style={styles.moment}>
+          最后一次：{formatClock(lastAt) || '无'}
+        </Text>
+      </View>
+      <Badge label={summary} tone={tone} />
+    </View>
+  );
 }
 
 function CameraRow({ camera, last }: { camera: CameraItem; last: boolean }) {
@@ -118,7 +162,9 @@ function CameraRow({ camera, last }: { camera: CameraItem; last: boolean }) {
 export default function CamerasScreen() {
   const serverUrl = useServerUrl();
   const cameras = useCameras();
+  const today = useCameraToday();
   const items = cameras.data?.items ?? [];
+  const todayItems = today.data?.items ?? [];
 
   if (serverUrl === '') {
     return (
@@ -135,6 +181,21 @@ export default function CamerasScreen() {
       </Text>
 
       <Divider />
+
+      {todayItems.length > 0 ? (
+        <View style={styles.todayBlock}>
+          <Text style={styles.eyebrow}>今天</Text>
+          {todayItems.map((item) => (
+            <TodayRow
+              key={item.camera_id}
+              label={item.label}
+              frames={item.frames_today}
+              lastAt={item.last_frame_at_utc}
+              geckoSeen={item.gecko_seen}
+            />
+          ))}
+        </View>
+      ) : null}
 
       {cameras.isPending ? <Text style={styles.subtitle}>正在加载…</Text> : null}
       {cameras.isError ? (
@@ -172,6 +233,25 @@ const styles = StyleSheet.create({
   subtitle: {
     ...type.bodySm,
     color: colors.mutedForeground,
+  },
+  /** 今日状态：与下面的配置行拉开，它是「现在怎么样」而不是「配了什么」 */
+  todayBlock: {
+    gap: space.sm,
+    paddingBottom: space.sm,
+  },
+  eyebrow: {
+    ...type.label,
+    color: colors.faintForeground,
+  },
+  todayRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    paddingVertical: space.xs,
+  },
+  todayText: {
+    flex: 1,
+    gap: space.xxs,
   },
   row: {
     paddingVertical: space.lg,
