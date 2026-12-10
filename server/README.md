@@ -565,6 +565,8 @@ curl.exe -X PUT http://127.0.0.1:8000/api/v1/shed-events/cam-1/2026-11-05 -H "Co
 | `POST /api/v1/users/me/recovery-code` | 已登录状态下生成新的恢复码（旧码作废，令牌不变） |
 | `GET /api/v1/users/me` | 校验令牌并返回当前账号 |
 | `DELETE /api/v1/users/me` | **删除当前账号及其名下全部数据**：宠物、蜕皮记录、提醒、推送设备、摄像头（含加密凭据）、萌照与反馈、贡献样本，以及关联的图片文件与衍生指标/状态；返回 204，之后同一 token 一律 401 |
+| `GET /api/v1/weekly-summary` | 本周小结：`?week_offset=0` 本周、`-1` 上周。返回 `start/end`（周一→周日，服务端时区）+ `photo_days/photos/analysed/sheds_completed/sheds_in_progress/alerts`，只统计本人设备 |
+| `GET /api/v1/cameras/today` | 每台摄像头今天的状态：`frames_today`、`last_frame_at_utc`、`gecko_seen`、`status`、`last_error`。**`frames_today=0` 不等于一切正常** |
 | `PUT /api/v1/pets/{pet_id}/shed-records/{record_id}/check` | **蜕完检查**：`{"clean", "toes", "stuck"}` 三个布尔答案，存在这条蜕皮记录上；只允许对已完成的蜕皮检查（否则 400） |
 | `POST /api/v1/shedding/{image_id}/correction` | **判错纠错**：`corrected_state` 只能是 `normal` / `opaque` / `shedding`（`unknown` 拒绝）；同一用户同一图覆盖写，返回 `predicted_state` 与 `model_was_wrong` |
 | `GET /api/v1/shedding/{image_id}/correction` | 读当前用户对这张图的纠错；没有则 `correction` 为 `null` |
