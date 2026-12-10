@@ -255,6 +255,18 @@
 
 ## 10. 仓库卫生与脚本（踩过 5 次）
 
+### 10.7 SSH 到 GitHub 时通时断，改用 HTTPS 推送
+
+- **现象**：`git push` 报 `Connection closed by 198.18.0.16 port 22` / `Could not read from remote repository`，但同一时刻 `ssh -T git@github.com` 又能认证成功，`https://github.com` 也返回 200。
+- **根因**：这台机器上到 GitHub 的 SSH 连接不稳定（22 端口被中途关闭），不是密钥或权限问题——认证是成功的，断在传输阶段。反复重试四次全部失败。
+- **正确做法**：直接用 HTTPS 推送，本机 `credential.helper=manager` 已有凭据，无需再输密码：
+  ```powershell
+  git push https://github.com/linzizhen/shedguard.git develop
+  ```
+  仍然需要网络访问权限（沙箱默认拦外部连接）。**先判断是「认证失败」还是「连接被断」**：前者 `ssh -T` 也会失败，后者 `ssh -T` 成功但 push 失败。
+- **自查**：push 失败时先跑一次 `ssh -T git@github.com` 与一个 HTTPS 请求，两者结果不同就换通道，不要在 SSH 上重试。
+
+
 ### 10.1 `.gitignore` 的 `*.png` 把 App 图标挡在仓库外
 
 - **现象**：克隆后 App 缺图标，`git status` 却显示干净。
