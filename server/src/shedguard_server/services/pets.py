@@ -303,9 +303,50 @@ class ShedRecordService:
             notes=notes.strip() if notes else record.notes,
             created_at_utc=record.created_at_utc,
             updated_at_utc=datetime.now(UTC),
+            check_clean=record.check_clean,
+            check_toes=record.check_toes,
+            check_stuck=record.check_stuck,
+            checked_at_utc=record.checked_at_utc,
         )
         self._records.update(updated)
         return updated
+
+    def record_check(
+        self,
+        pet_id: str,
+        record_id: str,
+        *,
+        clean: bool,
+        toes: bool,
+        stuck: bool,
+        owner_id: str | None = None,
+    ) -> ShedRecord:
+        """记下蜕完检查的三个答案。
+
+        只允许对「已经蜕完」的记录检查：还没蜕完就检查，问的是不存在的事。
+        """
+        self._get_pet(pet_id, owner_id=owner_id)
+        record = self._records.find(record_id)
+        if record is None or record.pet_id != pet_id:
+            raise NotFoundError(f"蜕皮记录不存在: {record_id}")
+        if record.completed_on is None:
+            raise InvalidRequestError("这次蜕皮还没完成，等蜕完再检查")
+        now = datetime.now(UTC)
+        checked = ShedRecord(
+            id=record.id,
+            pet_id=record.pet_id,
+            started_on=record.started_on,
+            completed_on=record.completed_on,
+            notes=record.notes,
+            created_at_utc=record.created_at_utc,
+            updated_at_utc=now,
+            check_clean=clean,
+            check_toes=toes,
+            check_stuck=stuck,
+            checked_at_utc=now,
+        )
+        self._records.update(checked)
+        return checked
 
     def delete(
         self, pet_id: str, record_id: str, *, owner_id: str | None = None

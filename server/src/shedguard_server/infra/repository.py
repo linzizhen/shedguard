@@ -684,6 +684,10 @@ def _to_shed_record(row: ShedRecordRow) -> ShedRecord:
         notes=row.notes,
         created_at_utc=_parse_utc(row.created_at_utc),
         updated_at_utc=_parse_utc(row.updated_at_utc),
+        check_clean=row.check_clean,
+        check_toes=row.check_toes,
+        check_stuck=row.check_stuck,
+        checked_at_utc=_parse_utc(row.checked_at_utc) if row.checked_at_utc else None,
     )
 
 
@@ -696,6 +700,12 @@ def _to_shed_record_row(record: ShedRecord) -> ShedRecordRow:
         notes=record.notes,
         created_at_utc=record.created_at_utc.isoformat(),
         updated_at_utc=record.updated_at_utc.isoformat(),
+        check_clean=record.check_clean,
+        check_toes=record.check_toes,
+        check_stuck=record.check_stuck,
+        checked_at_utc=(
+            record.checked_at_utc.isoformat() if record.checked_at_utc else None
+        ),
     )
 
 

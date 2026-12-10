@@ -141,6 +141,11 @@ class ShedRecordRow(Base):
     started_on: Mapped[str] = mapped_column(String(10), nullable=False)
     completed_on: Mapped[str | None] = mapped_column(String(10), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # 蜕完检查（P39④）：蜕完之后问三件事，结果留在这条记录上。
+    check_clean: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    check_toes: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    check_stuck: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    checked_at_utc: Mapped[str | None] = mapped_column(String(40), nullable=True)
     created_at_utc: Mapped[str] = mapped_column(String(40), nullable=False)
     updated_at_utc: Mapped[str] = mapped_column(String(40), nullable=False)
 
