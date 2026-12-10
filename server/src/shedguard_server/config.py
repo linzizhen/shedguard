@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from cryptography.fernet import Fernet
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -124,6 +125,28 @@ class Settings(BaseSettings):
     camera_timeout_seconds: float = Field(default=15.0, gt=0.0, le=120.0)
     camera_max_failures: int = Field(default=3, ge=1, le=20)
     secret_key: str = ""
+
+    @field_validator("secret_key")
+    @classmethod
+    def _validate_secret_key(cls, value: str) -> str:
+        """密钥一旦填了就必须是合法的 Fernet 密钥，启动时就失败。
+
+        为什么在配置层拦：摄像头接口要用它解凭证、媒体令牌要用它签名，
+        填错了以前只会在真正调用接口时抛 500（本机就踩过：43 位普通随机串），
+        用户看到的是「服务内部错误」。在这里拦住，启动日志会直接说清楚。
+        """
+        if not value:
+            return value
+        try:
+            Fernet(value.encode("ascii"))
+        except (ValueError, TypeError) as exc:
+            msg = (
+                "SHEDGUARD_SECRET_KEY 不是合法的 Fernet 密钥（需 44 位 base64）；"
+                "生成方式：python -c \"from cryptography.fernet import Fernet; "
+                "print(Fernet.generate_key().decode())\""
+            )
+            raise ValueError(msg) from exc
+        return value
 
     @field_validator("timezone")
     @classmethod
