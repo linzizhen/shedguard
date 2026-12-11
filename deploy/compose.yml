@@ -1,0 +1,60 @@
+# shedguard 局域网部署（Debian 13）
+#
+# 拓扑：手机/浏览器 → Caddy(443, HTTPS) → shedguard(8000, 仅容器内网) → /data
+#
+# 为什么服务端口只绑 127.0.0.1：Caddy 在同一台机器上反代，8000 不需要对局域网开放；
+# 这样即使有人绕过 Caddy 直连，也连不上。
+
+name: shedguard
+
+services:
+  shedguard:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: shedguard-server:latest
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      # 覆盖 .env 里为开发机准备的路径：容器里只有这两个目录
+      SHEDGUARD_DATA_DIR: /data
+      SHEDGUARD_WEB_DIR: /app/web
+      SHEDGUARD_HOST: 0.0.0.0
+      SHEDGUARD_PORT: "8000"
+      # Caddy 是同一台机器上的容器，来源地址是 Docker 网桥网关；只信这个网段。
+      SHEDGUARD_TRUSTED_PROXIES: 172.16.0.0/12
+    volumes:
+      - /var/lib/shedguard:/data
+      # 前端产物由宿主机上的 npm 构建后挂进来（见 docs/deploy.md）
+      - /srv/shedguard/web:/app/web:ro
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=4)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - shedguard
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

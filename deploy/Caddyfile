@@ -1,0 +1,35 @@
+# Caddy 反向代理（局域网）
+#
+# 两种模式，换一行即可切换：
+#
+#   模式一（现在，没有域名）：tls internal
+#     Caddy 用内置 CA 自签证书。手机第一次访问会有警告，
+#     把 Caddy 的根证书装到手机上就变成正常的锁标（见 docs/deploy.md）。
+#
+#   模式二（以后有域名）：改成 `https://shedguard.example.com { ... }` 并删掉 tls internal
+#     Caddy 会自动申请 Let's Encrypt 证书。局域网内用域名 + DNS-01 或 hosts 记录指向本机 IP。
+
+https://192.168.1.10 {
+	tls internal
+
+	# 上传大图与导出 zip 都可能较慢，放宽超时。
+	encode zstd gzip
+
+	reverse_proxy shedguard:8000 {
+		# 让后端知道原始协议与客户端地址；后端只采信可信代理网段（compose 里已配）。
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Forwarded-For {client_ip}
+		transport http {
+			read_timeout 120s
+			write_timeout 120s
+		}
+	}
+
+	# 访问日志放在容器内 /data，随 caddy_data 卷持久化。
+	log {
+		output file /data/access.log {
+			roll_size 20mb
+			roll_keep 5
+		}
+	}
+}
