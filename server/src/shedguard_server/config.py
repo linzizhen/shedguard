@@ -10,6 +10,8 @@ from cryptography.fernet import Fernet
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from shedguard_server.api.forwarded import parse_trusted_proxies
+
 DEFAULT_TIMEZONE = "Asia/Shanghai"
 DEFAULT_MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 DEFAULT_CAPTURE_HOUR = 20
@@ -26,8 +28,10 @@ DEFAULT_STATE_CROP_PADDING = 0.08
 DEFAULT_EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send"
 DEFAULT_PUSH_TIMEOUT_SECONDS = 5.0
 DEFAULT_ALERT_COOLDOWN_HOURS = 24
-DEFAULT_IMAGE_RETENTION_DAYS = 0
-DEFAULT_RATE_LIMIT_PER_MINUTE = 0
+# 安全默认值（P40）：照片默认保留 90 天、接口默认每分钟 60 次。
+# 两者都保留 =0 关闭的能力；理由见 docs/specs/2026-12-10-security-and-deployment-design.md §3.3。
+DEFAULT_IMAGE_RETENTION_DAYS = 90
+DEFAULT_RATE_LIMIT_PER_MINUTE = 60
 DEFAULT_RATE_LIMIT_BURST = 60
 
 
@@ -125,6 +129,20 @@ class Settings(BaseSettings):
     camera_timeout_seconds: float = Field(default=15.0, gt=0.0, le=120.0)
     camera_max_failures: int = Field(default=3, ge=1, le=20)
     secret_key: str = ""
+    # 可信反向代理（逗号分隔的 IP 或网段，如 127.0.0.1,172.17.0.0/16）。
+    # 只有直连地址在名单内时才采信 X-Forwarded-For；留空则完全忽略该头。
+    trusted_proxies: str = ""
+
+    @field_validator("trusted_proxies")
+    @classmethod
+    def _validate_trusted_proxies(cls, value: str) -> str:
+        """逐项解析成网段；写错（如 300.1.1.1）启动即失败，而不是悄悄不限流。"""
+        try:
+            parse_trusted_proxies(value.split(","))
+        except ValueError as exc:
+            msg = f"SHEDGUARD_TRUSTED_PROXIES 里有非法地址/网段: {value!r}（{exc}）"
+            raise ValueError(msg) from exc
+        return value
 
     @field_validator("secret_key")
     @classmethod

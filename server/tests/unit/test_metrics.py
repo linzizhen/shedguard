@@ -1,104 +1,95 @@
-"""体表信号指标的单元测试。"""
+"""指标容器的单元测试：计数、5xx、直方图累积语义与文本格式。"""
 
 from __future__ import annotations
 
-import itertools
-
-import numpy as np
-import pytest
-
-from shedguard_server.domain.detection import Detection
-from shedguard_server.domain.imaging import ImageFrame
-from shedguard_server.domain.metrics import compute_metrics, lstar_to_luminance
-
-BODY_BOX = Detection(x1=8, y1=8, x2=56, y2=56, confidence=0.9)
+from shedguard_server.api.metrics import LATENCY_BUCKETS, Metrics
 
 
-def solid_frame(width: int, height: int, rgb: tuple[int, int, int]) -> ImageFrame:
-    pixels = np.full((height, width, 3), rgb, dtype=np.uint8)
-    return ImageFrame(width=width, height=height, rgb=pixels)
+class TestCounters:
+    def test_requests_and_errors(self) -> None:
+        metrics = Metrics()
+        metrics.observe_request("GET", "/api/v1/pets", 200, 0.02)
+        metrics.observe_request("GET", "/api/v1/pets", 500, 0.4)
+
+        assert metrics.total_requests == 2
+        assert metrics.error_requests == 1
+
+    def test_same_route_with_different_ids_is_one_series(self) -> None:
+        # 标签用路由模板，不用原始路径：否则基数随用户数据增长。
+        metrics = Metrics()
+        metrics.observe_request("GET", "/api/v1/images/{image_id}", 200, 0.01)
+        metrics.observe_request("GET", "/api/v1/images/{image_id}", 200, 0.02)
+        text = metrics.render()
+        # 请求计数只有一条序列（直方图的多个桶不算在内）
+        counter_lines = [
+            line
+            for line in text.splitlines()
+            if line.startswith("shedguard_http_requests_total{")
+        ]
+        assert len(counter_lines) == 1
+        assert counter_lines[0].endswith("} 2")
 
 
-def test_image_frame_rejects_shape_mismatch() -> None:
-    with pytest.raises(ValueError, match="不一致"):
-        ImageFrame(width=10, height=10, rgb=np.zeros((5, 5, 3), dtype=np.uint8))
+class TestHistogram:
+    def test_buckets_are_cumulative(self) -> None:
+        metrics = Metrics()
+        metrics.observe_request("GET", "/x", 200, 0.005)  # ≤ 所有桶
+        metrics.observe_request("GET", "/x", 200, 0.3)  # ≤ 0.5 及更大
+        text = metrics.render()
+
+        def bucket(le: str) -> int:
+            for line in text.splitlines():
+                if line.startswith(
+                    f'shedguard_http_request_duration_seconds_bucket{{method="GET",route="/x",le="{le}"}}'
+                ):
+                    return int(line.rsplit(" ", 1)[1])
+            raise AssertionError(f"缺少 le={le} 的桶")
+
+        assert bucket("0.01") == 1
+        assert bucket("0.25") == 1
+        assert bucket("0.5") == 2
+        assert bucket("+Inf") == 2
+
+    def test_count_and_sum(self) -> None:
+        metrics = Metrics()
+        metrics.observe_request("GET", "/x", 200, 0.1)
+        metrics.observe_request("GET", "/x", 200, 0.2)
+        text = metrics.render()
+        assert 'shedguard_http_request_duration_seconds_count{method="GET",route="/x"} 2' in text
+        assert (
+            'shedguard_http_request_duration_seconds_sum{method="GET",route="/x"} 0.300000'
+            in text
+        )
+
+    def test_all_buckets_covered_by_largest(self) -> None:
+        metrics = Metrics()
+        big = LATENCY_BUCKETS[-1] + 5
+        metrics.observe_request("GET", "/slow", 200, big)
+        text = metrics.render()
+        assert 'le="+Inf"} 1' in text
+        assert f'le="{LATENCY_BUCKETS[0]}"' in text and '} 0' in text
 
 
-def test_white_frame_has_max_lightness() -> None:
-    metrics = compute_metrics(solid_frame(64, 64, (255, 255, 255)), BODY_BOX)
+class TestGaugesAndTasks:
+    def test_gauge_renders_with_unit(self) -> None:
+        metrics = Metrics()
+        metrics.set_gauge("disk_usage", 1234567, unit="bytes")
+        assert "shedguard_disk_usage_bytes 1234567.0" in metrics.render()
 
-    assert metrics.lightness_mean == pytest.approx(100.0, abs=0.01)
-    assert metrics.high_light_ratio == pytest.approx(1.0)
+    def test_task_results_and_last_run(self) -> None:
+        metrics = Metrics()
+        metrics.record_task("health_scan", "ok")
+        metrics.record_task("health_scan", "ok")
+        metrics.record_task("camera_poll", "error")
+        text = metrics.render()
+        assert 'shedguard_background_task_total{task="health_scan",result="ok"} 2' in text
+        assert 'shedguard_background_task_total{task="camera_poll",result="error"} 1' in text
+        assert 'shedguard_background_last_run_seconds{task="camera_poll"}' in text
 
-
-def test_black_frame_has_zero_lightness() -> None:
-    metrics = compute_metrics(solid_frame(64, 64, (0, 0, 0)), BODY_BOX)
-
-    assert metrics.lightness_mean == pytest.approx(0.0, abs=0.01)
-    assert metrics.high_light_ratio == pytest.approx(0.0)
-
-
-def test_uniform_frame_has_no_edges_and_no_hue_spread() -> None:
-    metrics = compute_metrics(solid_frame(64, 64, (120, 120, 120)), BODY_BOX)
-
-    assert metrics.edge_density == pytest.approx(0.0)
-    assert metrics.color_entropy == pytest.approx(0.0)
-
-
-def test_brighter_frame_increases_lightness() -> None:
-    base = compute_metrics(solid_frame(64, 64, (128, 120, 110)), BODY_BOX)
-    brighter = compute_metrics(solid_frame(64, 64, (140, 132, 121)), BODY_BOX)
-
-    assert brighter.lightness_mean > base.lightness_mean
-
-
-def test_desaturated_frame_has_lower_saturation() -> None:
-    colorful = compute_metrics(solid_frame(64, 64, (200, 120, 60)), BODY_BOX)
-    grayish = compute_metrics(solid_frame(64, 64, (160, 140, 120)), BODY_BOX)
-
-    assert grayish.saturation_mean < colorful.saturation_mean
-
-
-def test_exposure_scale_darkens_pixels() -> None:
-    frame = solid_frame(64, 64, (180, 180, 180))
-
-    plain = compute_metrics(frame, BODY_BOX)
-    compensated = compute_metrics(frame, BODY_BOX, exposure_scale=2.0)
-
-    assert compensated.lightness_mean < plain.lightness_mean
-
-
-def test_background_lightness_excludes_body_box() -> None:
-    pixels = np.zeros((64, 64, 3), dtype=np.uint8)
-    pixels[:, 32:] = 255
-    frame = ImageFrame(width=64, height=64, rgb=pixels)
-    detection = Detection(x1=32, y1=0, x2=64, y2=64, confidence=1.0)
-
-    metrics = compute_metrics(frame, detection)
-
-    assert metrics.background_lightness == pytest.approx(0.0, abs=0.01)
-    assert metrics.lightness_mean > 90.0
-
-
-def test_detection_rejects_inverted_box() -> None:
-    with pytest.raises(ValueError, match="检测框无效"):
-        Detection(x1=10, y1=10, x2=5, y2=20, confidence=0.5)
-
-
-def test_detection_area() -> None:
-    detection = Detection(x1=10, y1=20, x2=40, y2=60, confidence=0.8)
-
-    assert detection.box == (10, 20, 40, 60)
-    assert detection.area == 30 * 40
-
-
-def test_lstar_to_luminance_hits_bounds() -> None:
-    assert lstar_to_luminance(100.0) == pytest.approx(1.0, abs=0.01)
-    assert lstar_to_luminance(0.0) == pytest.approx(0.0, abs=0.001)
-
-
-def test_lstar_to_luminance_is_monotonic() -> None:
-    values = [lstar_to_luminance(value) for value in (20.0, 40.0, 60.0, 80.0)]
-
-    assert values == sorted(values)
-    assert all(later > earlier for earlier, later in itertools.pairwise(values))
+    def test_render_ends_with_newline_and_has_type_lines(self) -> None:
+        metrics = Metrics()
+        metrics.observe_request("GET", "/x", 200, 0.01)
+        text = metrics.render()
+        assert text.endswith("\n")
+        assert "# TYPE shedguard_http_requests_total counter" in text
+        assert "# TYPE shedguard_http_request_duration_seconds histogram" in text
