@@ -7,7 +7,7 @@ from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from cryptography.fernet import Fernet
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from shedguard_server.api.forwarded import parse_trusted_proxies
@@ -129,9 +129,36 @@ class Settings(BaseSettings):
     camera_timeout_seconds: float = Field(default=15.0, gt=0.0, le=120.0)
     camera_max_failures: int = Field(default=3, ge=1, le=20)
     secret_key: str = ""
+    # 密钥轮换的过渡期用：旧密钥只用于解密，签名与加密始终用 secret_key。
+    # 用 scripts/rotate_secret.py 把旧密文全部重写后即可删除这一行。
+    secret_key_previous: str = ""
     # 可信反向代理（逗号分隔的 IP 或网段，如 127.0.0.1,172.17.0.0/16）。
     # 只有直连地址在名单内时才采信 X-Forwarded-For；留空则完全忽略该头。
     trusted_proxies: str = ""
+
+    @field_validator("secret_key_previous")
+    @classmethod
+    def _validate_previous_secret_key(cls, value: str, info: ValidationInfo) -> str:
+        """旧密钥同样必须合法；且没有当前密钥时配置旧密钥是无意义的。"""
+        if not value:
+            return value
+        try:
+            Fernet(value.encode("ascii"))
+        except (ValueError, TypeError) as exc:
+            msg = "SHEDGUARD_SECRET_KEY_PREVIOUS 不是合法的 Fernet 密钥（44 位 base64）"
+            raise ValueError(msg) from exc
+        current = info.data.get("secret_key", "")
+        if not current:
+            msg = (
+                "配置了 SHEDGUARD_SECRET_KEY_PREVIOUS 但没有 SHEDGUARD_SECRET_KEY；"
+                "旧密钥只用于过渡期解密，当前密钥必须同时存在"
+            )
+            raise ValueError(msg)
+        if current == value:
+            # 两把一样说明没真正轮换，属于配置错误，早点说比默默跑着好。
+            msg = "SHEDGUARD_SECRET_KEY_PREVIOUS 与 SHEDGUARD_SECRET_KEY 相同，没有轮换的意义"
+            raise ValueError(msg)
+        return value
 
     @field_validator("trusted_proxies")
     @classmethod

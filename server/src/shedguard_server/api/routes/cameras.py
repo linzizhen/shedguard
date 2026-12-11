@@ -53,7 +53,7 @@ class CameraUpdate(BaseModel):
 
 
 def _box(settings: Settings) -> SecretBoxLike:
-    return build_secret_box(settings.secret_key)
+    return build_secret_box(settings.secret_key, settings.secret_key_previous)
 
 
 def get_camera_service(
