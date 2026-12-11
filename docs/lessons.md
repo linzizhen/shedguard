@@ -325,11 +325,17 @@
 - **正确做法**：每次阶段收尾，同步 `docs/handoff.md`（状态快照）与 `docs/plan.md`（§3/§4）；数字以当场实测为准，改完 grep 一遍旧数字。
 
 ### 11.3 `secret_key` 用了普通随机串 → 摄像头接口 500
-
 - **现象**：App 的摄像头页显示「没加载出来 / 服务内部错误」，`GET /api/v1/cameras` 返回 500，而 `/api/v1/cameras/today`、`/weekly-summary` 都正常。
 - **根因**：`server/.env` 里的 `SHEDGUARD_SECRET_KEY` 是用 `secrets.token_urlsafe(32)` 生成的 43 位普通串，而 `build_secret_box()` 要求 44 位 base64 的 Fernet 密钥 → `SecretBoxError` → 未处理异常 → 500。只有用到加密的接口（摄像头）才会触发，所以平时看不出来。
 - **正确做法**：配置层（`config.py` 的 `_validate_secret_key`）在启动时校验，非法值直接 `ValidationError` 并给出生成命令；`.env.example` 里的生成命令改为 `Fernet.generate_key()`。换密钥前先确认库里没有依赖旧密钥的密文（`select count(*) from cameras where secret_enc is not null`）。
 - **自查**：凡是「某个接口莫名 500、其他接口正常」，先看它的依赖里有没有解密 / 签名 / 外部调用，再用 `raise_server_exceptions=True` 的 TestClient 拿真实异常栈。
+
+### 11.4 「篡改」测试其实没篡改 → 随机失败
+
+- **现象**：媒体令牌的篡改测试偶尔失败，`assert signer.verify(tampered) is None` 报 `'user-1' is None`。实测约 1/3 概率红，其余时候绿。
+- **根因**：测试写的是 `tampered = signature[:-1] + "A"`。当签名末位本来就是 `A` 时，拼出来的是**同一个字符串**，令牌当然有效。它不是「偶发的系统 bug」，而是测试构造有缺陷。
+- **正确做法**：篡改必须**断言真的变了**，例如 `flipped = ("B" if sig[0] != "B" else "C") + sig[1:]; assert flipped != sig`。同一写法在 `test_media_token.py` 里也有，一并改了。
+- **通用教训**：凡是「改一个字符再断言失败」的测试，都要先断言「改出来的确实不同」；否则它测的是运气。
 
 ---
 

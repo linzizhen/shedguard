@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
@@ -16,6 +17,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from shedguard_server import __version__
+from shedguard_server.api.forwarded import parse_trusted_proxies
+from shedguard_server.api.metrics import Metrics
 from shedguard_server.api.ratelimit import EXEMPT_PATHS, TokenBucketLimiter, client_key
 from shedguard_server.api.routes import (
     alerts,
@@ -411,6 +414,8 @@ def create_app(settings: Settings | None = None, *, create_data_dir: bool = True
         else None
     )
     app.state.rate_limiter = rate_limiter
+    # 可信代理网段：只有直连地址在名单内才采信 X-Forwarded-For（见 api/forwarded.py）。
+    trusted_proxies = parse_trusted_proxies(settings.trusted_proxies.split(","))
 
     async def request_context(
         request: Request,
@@ -435,10 +440,59 @@ def create_app(settings: Settings | None = None, *, create_data_dir: bool = True
             rate_limiter is not None
             and path not in EXEMPT_PATHS
             and not path.startswith("/docs/")
-            and not rate_limiter.allow(client_key(request))
+            and not rate_limiter.allow(client_key(request, trusted_proxies))
         ):
             return _error_response(RateLimitedError("请求过于频繁，请稍后再试"))
         return await call_next(request)
+
+    # 指标：只按「方法 + 路由模板」聚合，原始路径（含用户 id）绝不进标签。
+    metrics = Metrics()
+
+    async def metrics_middleware(
+        request: Request,
+        call_next: Callable[[Request], Awaitable[Response]],
+    ) -> Response:
+        started = time.perf_counter()
+        try:
+            response = await call_next(request)
+        except Exception:
+            route = request.scope.get("route")
+            template = getattr(route, "path", None) or "unmatched"
+            metrics.observe_request(
+                request.method, template, 500, time.perf_counter() - started
+            )
+            raise
+        route = request.scope.get("route")
+        template = getattr(route, "path", None) or "unmatched"
+        metrics.observe_request(
+            request.method, template, response.status_code, time.perf_counter() - started
+        )
+        return response
+
+    app.middleware("http")(metrics_middleware)
+
+    @app.get("/metrics", include_in_schema=False)
+    def read_metrics(request: Request) -> Response:
+        """Prometheus 文本格式；顺带刷新磁盘与数据库大小这类实时仪表。"""
+        data_dir: Path = settings.data_dir
+
+        def _size(path: Path) -> int:
+            if not path.exists():
+                return 0
+            return sum(item.stat().st_size for item in path.rglob("*") if item.is_file())
+
+        metrics.set_gauge("disk_usage", _size(data_dir), unit="bytes")
+        db_url = settings.resolved_db_url
+        if db_url.startswith("sqlite"):
+            db_file = Path(db_url.split("///", 1)[-1])
+            if db_file.is_file():
+                metrics.set_gauge("database_size", db_file.stat().st_size, unit="bytes")
+        return Response(
+            content=metrics.render(),
+            media_type="text/plain; version=0.0.4; charset=utf-8",
+        )
+
+    app.state.metrics = metrics
 
     # Starlette 后注册的中间件在外层：先注册限流、再注册上下文，request_context
     # 才会先执行，429 响应也能带上 request_id 与 X-Request-Id。

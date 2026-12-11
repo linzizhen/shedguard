@@ -20,8 +20,11 @@ from dataclasses import dataclass
 
 from starlette.requests import Request
 
+from shedguard_server.api.forwarded import Network, client_host
+
 # 健康检查、文档与 OpenAPI 是运维与调试入口，限流会掩盖真实故障。
-EXEMPT_PATHS = frozenset({"/healthz", "/readyz", "/docs", "/openapi.json"})
+# /metrics 同理：监控抓取被限流会让告警失灵，且它不返回任何用户数据。
+EXEMPT_PATHS = frozenset({"/healthz", "/readyz", "/docs", "/openapi.json", "/metrics"})
 
 # key 只保留 Authorization 摘要的前 12 位十六进制字符，避免把令牌写进内存键或日志。
 AUTH_KEY_LENGTH = 12
@@ -99,10 +102,16 @@ class TokenBucketLimiter:
             del self._buckets[key]
 
 
-def client_key(request: Request) -> str:
-    """客户端 IP + Authorization 头哈希前 12 位；没有令牌时用固定占位。"""
-    client = request.client
-    host = client.host if client is not None else "unknown"
+def client_key(
+    request: Request,
+    trusted: tuple[Network, ...] = (),
+) -> str:
+    """客户端 IP + Authorization 头哈希前 12 位；没有令牌时用固定占位。
+
+    `trusted` 是可信反向代理网段：只有直连对端在它之内时才读 `X-Forwarded-For`，
+    否则任何人都能伪造来源 IP 绕过限流（详见 `api/forwarded.py`）。
+    """
+    host = client_host(request, trusted)
     authorization = request.headers.get("authorization")
     if not authorization:
         return f"{host}#{ANONYMOUS_KEY}"
