@@ -81,3 +81,9 @@ coverage*.json
 
 # AgentTeams 运行状态（临时文件，不进仓库）
 .agent-teams/
+
+# 数据库备份与证书（备份含用户数据，证书含私钥，绝不入库）
+data/backups/
+**/backups/*.db
+*.crt
+*.key

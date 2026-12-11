@@ -1,0 +1,23 @@
+# 构建上下文要小：只保留 Dockerfile 与部署配置真正需要的东西。
+# 代码与数据在本机开发时很大（node_modules、venv、数据集），它们绝不能进构建上下文。
+
+.git
+.venv
+app
+ml
+firmware
+data
+.tmp
+.agent-teams
+docs
+server/tests
+server/.mypy_cache
+server/.ruff_cache
+server/.pytest_cache
+server/.coverage
+**/__pycache__
+**/*.pyc
+**/*.log
+**/*.zip
+**/*.db
+deploy/.env
