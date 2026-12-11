@@ -6,10 +6,18 @@
 #     Caddy 用内置 CA 自签证书。手机第一次访问会有警告，
 #     把 Caddy 的根证书装到手机上就变成正常的锁标（见 docs/deploy.md）。
 #
-#   模式二（以后有域名）：改成 `https://shedguard.example.com { ... }` 并删掉 tls internal
+#   模式二（以后有域名）：改成 `https://shedguard.example.com { ... }` 并删掉 tls internal 与 default_sni
 #     Caddy 会自动申请 Let's Encrypt 证书。局域网内用域名 + DNS-01 或 hosts 记录指向本机 IP。
+#
+# 改成你自己的地址时，**下面 IP 出现两处**（default_sni 与站点块）都要换。
 
-https://192.168.1.10 {
+{
+	# 用 IP 访问时客户端通常不发 SNI，Caddy 就选不出证书，握手会报
+	# 「tlsv1 alert internal error」。default_sni 告诉它“没 SNI 就当是这个地址”。
+	default_sni 10.1.41.112
+}
+
+https://10.1.41.112 {
 	tls internal
 
 	# 上传大图与导出 zip 都可能较慢，放宽超时。

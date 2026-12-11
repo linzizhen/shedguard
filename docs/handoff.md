@@ -12,7 +12,7 @@ shedguard：给爬宠主人的蜕皮管理工具。**主线是手机 App**（拍
 
 ## 当前阶段
 
-**2026-12-11：P40 安全与部署基线进行中（1–4 完成）。** 已完成：可信代理真实 IP、SQLite 备份与恢复、`/metrics`、安全默认值（照片 90 天 / 限流 60 次）、**密钥轮换**（`SHEDGUARD_SECRET_KEY_PREVIOUS` + `rotate_secret.py`）。用户 2026-12-11 补充的工作纪律已写进 `AGENTS.md` §十三：每块做完先扫描检查、质量门全绿再上传、上传后必看 CI、删除文件前先扫描。服务端 **643 测试 / 覆盖率 94.05% / ruff 与 mypy（172 文件）全绿**。部署目标：局域网内 Debian 13 服务器。
+**2026-12-11：P40 安全与部署基线进行中（1–5 的配置已落地）。** 已完成：可信代理真实 IP、SQLite 备份与恢复、`/metrics`、安全默认值（照片 90 天 / 限流 60 次）、密钥轮换（`SHEDGUARD_SECRET_KEY_PREVIOUS` + `rotate_secret.py`）、**容器化部署文件**（`Dockerfile`、`deploy/compose.yml`、`deploy/Caddyfile`、`docs/deploy.md`）。用户 2026-12-11 补充的工作纪律已写进 `AGENTS.md` §十三：每块做完先扫描检查、质量门全绿再上传、上传后必看 CI、删除文件前先扫描。服务端 **643 测试 / 覆盖率 94.05% / ruff 与 mypy（172 文件）全绿**。部署目标：局域网内 Debian 13 服务器（`/opt/shedguard` + `/var/lib/shedguard`，服务器已装 Docker）。**容器构建与 HTTPS 尚未实跑**（本机无 Docker）。
 
 **2026-12-10：P39 产品闭环完成（六项全部落地）。** ①多宠物切换 ②判错反馈（`state_corrections`，迁移 `0014`）③护理清单 ④蜕完检查（迁移 `0015`）⑤**本周小结**（`GET /api/v1/weekly-summary`）⑥**摄像头今日状态**（`GET /api/v1/cameras/today`）。下一步 P40 安全与部署基线。服务端 **607 测试 / 覆盖率 93.55% / ruff 与 mypy（166 文件）全绿**。
 
