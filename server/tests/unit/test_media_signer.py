@@ -18,8 +18,11 @@ class TestMediaTokenSigner:
         signer = MediaTokenSigner("secret-key-for-test")
         token, _ = signer.issue("user-1")
         user_id, expires_at, signature = token.split(".")
-        tampered = f"{user_id}.{expires_at}.{signature[:-1]}A"
-        assert signer.verify(tampered) is None
+        # 必须保证真的改了一个字符：原来写 `signature[:-1] + "A"`，当末位恰好是 A 时
+        # 拼出来的是同一个令牌，测试会随机失败（已实测约 1/3 概率）。
+        flipped = ("B" if signature[0] != "B" else "C") + signature[1:]
+        assert flipped != signature
+        assert signer.verify(f"{user_id}.{expires_at}.{flipped}") is None
 
     def test_changed_user_id_is_rejected(self) -> None:
         signer = MediaTokenSigner("secret-key-for-test")

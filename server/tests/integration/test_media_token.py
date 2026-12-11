@@ -102,7 +102,9 @@ class TestMediaTokenApi:
             "/api/v1/users/me/media-token", headers=_auth(token)
         ).json()["media_token"]
         user_id, expires_at, signature = media.split(".")
-        broken = f"{user_id}.{expires_at}.{signature[:-1]}A"
+        # 保证真的改了一个字符（末位恰好是 A 时，[:-1] + "A" 还是原签名）。
+        flipped = ("B" if signature[0] != "B" else "C") + signature[1:]
+        broken = f"{user_id}.{expires_at}.{flipped}"
         assert auth_client.get(f"/api/v1/images/{image_id}?media_token={broken}").status_code == 401
 
     def test_portrait_route_accepts_media_token(self, auth_client: TestClient) -> None:
