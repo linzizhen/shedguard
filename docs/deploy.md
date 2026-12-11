@@ -5,7 +5,6 @@
 > 不需要公网、不需要域名：先用 Caddy 的自签证书，以后有域名只改一行。
 
 ## 0. 先决条件
-
 | 项 | 要求 | 检查命令 |
 |---|---|---|
 | 系统 | Debian 13（自带 Docker 25+ / Compose v2） | `cat /etc/os-release` |
@@ -70,8 +69,16 @@ sudo cp -r dist/* /srv/shedguard/web/
 
 ## 5. 改 Caddyfile 里的地址
 
-把 `deploy/Caddyfile` 第一行的 `https://192.168.1.10` 换成这台服务器的局域网 IP
-（`ip -4 addr show | grep inet` 可查）。以后有域名就换成 `https://你的域名` 并删掉 `tls internal`。
+把 `deploy/Caddyfile` 里的地址换成这台服务器的局域网 IP（`ip -4 addr show | grep inet` 可查）。
+**IP 在文件里出现两处**：全局 `default_sni` 与站点块 `https://...`，两处都要换：
+
+```bash
+sed -i 's/10.1.41.112/<服务器局域网IP>/g' /opt/shedguard/deploy/Caddyfile
+```
+
+以后有域名就换成 `https://你的域名`，并删掉 `tls internal` 与 `default_sni`（域名会正常发 SNI）。
+
+> 为什么需要 `default_sni`：用 IP 访问时浏览器通常不发 SNI，Caddy 选不出证书，TLS 握手会失败（`tlsv1 alert internal error`）。
 
 ## 6. 启动
 
@@ -82,6 +89,10 @@ docker compose ps          # 两个服务都应是 running（shedguard 为 healt
 docker compose logs -f shedguard | head -40
 ```
 
+> 在 Windows / macOS 上用 Docker Desktop 验证时，要用 `deploy/compose.local.yml` 覆盖卷路径：
+> `docker compose -f compose.yml -f compose.local.yml up -d --build`（原因见该文件的注释）。
+> 服务器上只用 `compose.yml`。
+
 启动日志里确认这几行：
 
 - `服务启动 data_dir=/data`
@@ -89,7 +100,6 @@ docker compose logs -f shedguard | head -40
 - 照片保留与限流：默认「90 天」「每分钟 60 次」
 
 ## 7. 验证
-
 在服务器上：
 
 ```bash

@@ -16,6 +16,10 @@ services:
     restart: unless-stopped
     env_file:
       - .env
+    # 数据目录来自宿主机（Linux 上由部署步骤 chown 给 10001）；Windows 的 Docker
+    # Desktop 不支持 chown，这里显式指定用户，让进程与目录权限一致。
+    # 在 Debian 上不加这一行也可以用，加了同样正确。
+    user: "10001:10001"
     environment:
       # 覆盖 .env 里为开发机准备的路径：容器里只有这两个目录
       SHEDGUARD_DATA_DIR: /data
