@@ -22,7 +22,15 @@
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/favicon.png",
+      "name": "ShedGuard 守宫蜕皮助手",
+      "shortName": "ShedGuard",
+      "lang": "zh-CN",
+      "themeColor": "#FBF9F6",
+      "backgroundColor": "#FBF9F6",
+      "display": "standalone",
+      "startUrl": "/",
+      "orientation": "portrait"
     },
     "plugins": [
       "expo-router",

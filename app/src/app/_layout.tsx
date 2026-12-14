@@ -12,6 +12,7 @@ import { useNotificationRefresh } from '@/hooks/useAlerts';
 import { ensureToken, loadToken } from '@/lib/auth';
 import { loadDeviceId } from '@/lib/deviceId';
 import { isOnboarded, loadOnboarded } from '@/lib/onboarding';
+import { setupServiceWorker } from '@/lib/registerServiceWorker';
 import { loadServerUrl } from '@/lib/serverUrl';
 import { colors } from '@/lib/theme';
 
@@ -36,6 +37,8 @@ export default function RootLayout() {
   );
 
   useEffect(() => {
+    // 网页端注册 Service Worker（原生端是空实现），失败不影响使用。
+    setupServiceWorker();
     void (async () => {
       await loadServerUrl();
       void loadDeviceId();
