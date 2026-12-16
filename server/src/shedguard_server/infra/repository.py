@@ -101,6 +101,16 @@ class ImageRepository:
         row = self._session.get(ImageRow, image_id)
         return _to_record(row) if row is not None else None
 
+    def find_for_owner(self, image_id: str, owner_id: str) -> ImageRecord | None:
+        row = self._session.scalar(
+            select(ImageRow)
+            .where(
+                ImageRow.id == image_id,
+                ImageRow.device_id.in_(self._owned_device_ids(owner_id)),
+            )
+        )
+        return _to_record(row) if row is not None else None
+
     def add(self, record: ImageRecord) -> None:
         self._session.add(_to_row(record))
         self._session.commit()
@@ -119,10 +129,16 @@ class ImageRepository:
         local_date: str,
         *,
         device_id: str | None = None,
+        owner_id: str | None = None,
         limit: int = 100,
         offset: int = 0,
     ) -> tuple[list[ImageRecord], int]:
         conditions = [ImageRow.local_date == local_date]
+        if owner_id is not None:
+            owned_device_ids = self._owned_device_ids(owner_id)
+            if not owned_device_ids:
+                return [], 0
+            conditions.append(ImageRow.device_id.in_(owned_device_ids))
         if device_id is not None:
             conditions.append(ImageRow.device_id == device_id)
 
@@ -137,6 +153,26 @@ class ImageRepository:
             .offset(offset)
         ).all()
         return [_to_record(row) for row in rows], int(total)
+
+    def _owned_device_ids(self, owner_id: str) -> set[str]:
+        pet_ids = set(
+            self._session.scalars(select(PetRow.id).where(PetRow.owner_id == owner_id))
+        )
+        camera_ids = set(
+            self._session.scalars(select(CameraRow.id).where(CameraRow.owner_id == owner_id))
+        )
+        push_conditions = [PushDeviceRow.owner_id == owner_id]
+        if pet_ids:
+            push_conditions.append(PushDeviceRow.pet_id.in_(pet_ids))
+        push_device_ids = set(
+            self._session.scalars(
+                select(PushDeviceRow.device_id).where(or_(*push_conditions))
+            )
+        )
+        device_ids = {f'pet-{pet_id}' for pet_id in pet_ids}
+        device_ids.update(f'camera-{camera_id}' for camera_id in camera_ids)
+        device_ids.update(device_id for device_id in push_device_ids if device_id)
+        return device_ids
 
     def list_for_range(self, device_id: str, start: date, end: date) -> list[ImageRecord]:
         """取某设备在本地日期区间内的全部图片，按拍摄时间升序。"""
