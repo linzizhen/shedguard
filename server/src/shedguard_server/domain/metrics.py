@@ -147,6 +147,6 @@ def compute_metrics(
         saturation_mean=float(hsv[..., 1].astype(np.float32).mean() / 255.0),
         high_light_ratio=float((body_lightness >= HIGH_LIGHT_THRESHOLD).mean()),
         edge_density=float((edges > 0).mean()),
-        color_entropy=_hue_entropy(hsv[..., 0]),
+        color_entropy=_hue_entropy(cast(NDArray[np.uint8], hsv[..., 0])),
         background_lightness=float(np.median(background)),
     )
