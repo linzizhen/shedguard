@@ -1,5 +1,5 @@
 /**
- * 底部三个 Tab：拍照 / 蜕皮记录 / 我的。
+ * 底部四个 Tab：监测 / 记录 / 设备 / 我的。
  * 纸感极简（P34）：纸底 + 顶部 1px 纸线，选中态用近黑而不是彩色。
  */
 import type { PropsWithChildren } from 'react';
@@ -53,9 +53,9 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: '拍照',
+          title: '监测',
           tabBarIcon: ({ color, focused }) => (
-            <TabIcon name={focused ? 'camera' : 'camera-outline'} color={color} size={22} />
+            <TabIcon name={focused ? 'eye' : 'eye-outline'} color={color} size={22} />
           ),
         }}
       />
@@ -65,6 +65,15 @@ export default function TabsLayout() {
           title: '记录',
           tabBarIcon: ({ color, focused }) => (
             <TabIcon name={focused ? 'calendar' : 'calendar-outline'} color={color} size={21} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="devices"
+        options={{
+          title: '设备',
+          tabBarIcon: ({ color, focused }) => (
+            <TabIcon name={focused ? 'hardware-chip' : 'hardware-chip-outline'} color={color} size={21} />
           ),
         }}
       />

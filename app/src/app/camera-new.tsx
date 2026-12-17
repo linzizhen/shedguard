@@ -7,7 +7,10 @@ import { useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Divider, Eyebrow, Field, PrimaryButton, Screen } from '@/components/ui';
+import { PetPicker } from '@/components/PetPicker';
+import { usePets } from '@/hooks/usePets';
 import { useCreateCamera, useTestCamera } from '@/hooks/useCameras';
+import { cameraPetSelection } from '@/lib/monitoringCopy';
 import type { CameraProvider } from '@/lib/types';
 import { clayPress, colors, hairline, radius, space, type } from '@/lib/theme';
 
@@ -25,6 +28,11 @@ export default function CameraNewScreen() {
   const [serial, setSerial] = useState('');
   const [appKey, setAppKey] = useState('');
   const [appSecret, setAppSecret] = useState('');
+  const [petSelection, setPetSelection] = useState<string | null | undefined>(undefined);
+  const petsQuery = usePets();
+  const pets = petsQuery.data?.items ?? [];
+  const petDefaults = cameraPetSelection(pets);
+  const selectedPetId = petSelection === undefined ? petDefaults.petId : petSelection;
 
   const create = useCreateCamera();
   const test = useTestCamera();
@@ -35,6 +43,7 @@ export default function CameraNewScreen() {
       ? url.trim() === ''
       : serial.trim() === '' || appKey.trim() === '' || appSecret.trim() === '');
   const busy = create.isPending || test.isPending;
+  const needsPetSelection = petDefaults.needsChoice && petSelection === undefined;
 
   const onSave = () => {
     if (missing) {
@@ -42,6 +51,10 @@ export default function CameraNewScreen() {
         '还差一点',
         provider === 'rtsp' ? '名字和地址都要填。' : '名字、序列号和应用密钥都要填。',
       );
+      return;
+    }
+    if (needsPetSelection) {
+      Alert.alert('先选一个归属', '请选择这是谁的箱子，或明确选择「不关联」。');
       return;
     }
     const config: Record<string, string> =
@@ -59,14 +72,14 @@ export default function CameraNewScreen() {
           };
 
     create.mutate(
-      { provider, label: label.trim(), config },
+      { provider, label: label.trim(), pet_id: selectedPetId ?? null, config },
       {
         onSuccess: (camera) => {
           test.mutate(camera.id, {
             onSuccess: (result) => {
               Alert.alert(
                 result.ok ? '接上了' : '存下来了，但没连上',
-                result.ok ? '这台摄像头可以用了。' : result.detail,
+                result.ok ? '刚才成功取到一帧；不代表它会一直在线。' : result.detail,
                 [{ text: '好', onPress: () => router.back() }],
               );
             },
@@ -89,6 +102,23 @@ export default function CameraNewScreen() {
       </Text>
 
       <Divider />
+
+      {petsQuery.isError ? (
+        <Text style={styles.error}>暂时无法读取宠物档案，请重试后再选择归属。</Text>
+      ) : pets.length > 0 ? (
+        <>
+          <Eyebrow>这是谁的箱子</Eyebrow>
+          <PetPicker
+            pets={pets}
+            selectedId={selectedPetId}
+            onSelect={setPetSelection}
+            allowNone={pets.length > 1}
+            onClear={() => setPetSelection(null)}
+          />
+          {needsPetSelection ? <Text style={styles.error}>请选择一个宠物，或选择「不关联」。</Text> : null}
+          <Text style={styles.note}>不关联宠物也可以，之后仍能管理这个来源。</Text>
+        </>
+      ) : null}
 
       <Eyebrow>用哪一种</Eyebrow>
       <View style={styles.providerRow}>
@@ -184,7 +214,7 @@ export default function CameraNewScreen() {
       <PrimaryButton
         title={busy ? '正在试…' : '保存并试一下'}
         onPress={onSave}
-        disabled={busy}
+        disabled={busy || petsQuery.isPending || petsQuery.isError || needsPetSelection}
       />
       <Text style={styles.note}>
         密码只保存在你自己的电脑上，接口不会把它回传回来。想换摄像头随时可以删掉。
@@ -231,5 +261,9 @@ const styles = StyleSheet.create({
   note: {
     ...type.caption,
     color: colors.faintForeground,
+  },
+  error: {
+    ...type.caption,
+    color: colors.destructive,
   },
 });

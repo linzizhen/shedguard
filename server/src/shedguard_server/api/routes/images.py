@@ -140,7 +140,7 @@ async def upload_image(
 def list_images(
     repository: Annotated[ImageRepository, Depends(get_repository)],
     settings: Annotated[Settings, Depends(get_settings)],
-    _user: Annotated[User, Depends(get_current_user)],
+    user: Annotated[User, Depends(get_current_user)],
     day: Annotated[str | None, Query(alias="date")] = None,
     device_id: Annotated[str | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
@@ -156,6 +156,7 @@ def list_images(
     items, total = repository.list_for_date(
         target.isoformat(),
         device_id=device_id,
+        owner_id=user.id if settings.auth_enabled else None,
         limit=limit,
         offset=offset,
     )
@@ -171,9 +172,14 @@ def list_images(
 def get_image_metadata(
     image_id: str,
     repository: Annotated[ImageRepository, Depends(get_repository)],
-    _user: Annotated[User, Depends(get_current_user)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    user: Annotated[User, Depends(get_current_user)],
 ) -> dict[str, Any]:
-    record = repository.find_by_id(image_id)
+    record = (
+        repository.find_for_owner(image_id, user.id)
+        if settings.auth_enabled
+        else repository.find_by_id(image_id)
+    )
     if record is None:
         raise NotFoundError(f"图片不存在: {image_id}")
     return _serialize(record)
@@ -190,8 +196,12 @@ def get_image(
     signer: Annotated[MediaTokenSigner, Depends(get_media_signer)],
 ) -> Response:
     # 优先级：Bearer 头 → 短时 media_token → 旧版 ?token=（仅为兼容保留）。
-    resolve_media_viewer(request, settings=settings, users=users, signer=signer)
-    record = repository.find_by_id(image_id)
+    viewer = resolve_media_viewer(request, settings=settings, users=users, signer=signer)
+    record = (
+        repository.find_for_owner(image_id, viewer.id)
+        if viewer is not None
+        else repository.find_by_id(image_id)
+    )
     if record is None:
         raise NotFoundError(f"图片不存在: {image_id}")
     payload = storage.read(record.rel_path)

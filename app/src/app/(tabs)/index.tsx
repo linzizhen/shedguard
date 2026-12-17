@@ -1,7 +1,7 @@
 /**
- * 首页 = 拍照查验。纸感极简（P34）。
+ * 首页 = 监测总览与手动查验。纸感极简（P34）。
  *
- * 只有一个主动作：拍一张。不选宠物（只有一只时）、不显示置信度；结论用一句人话。
+ * 主信息是采集证据与提醒；手动查验作为辅助入口，结论沿用既有结果映射。
  * 视觉：纸底 + 近黑实心圆快门 + 1px 纸线分层，不用卡片边框与阴影。
  */
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -27,9 +27,11 @@ import {
 } from '@/components/ui';
 import { useAlerts } from '@/hooks/useAlerts';
 import { usePets } from '@/hooks/usePets';
+import { useCameras, useCameraToday } from '@/hooks/useCameras';
 import { usePortraitToday } from '@/hooks/usePortraits';
 import { checkPhoto, pickCheckPhoto, takeCheckPhoto, useSubmitCorrection } from '@/hooks/useShed';
 import { portraitUrl } from '@/lib/auth';
+import { camerasForPet, summarizeCameraObservation } from '@/lib/monitoringCopy';
 import { alertTitle, resultCopy } from '@/lib/resultCopy';
 import { useServerUrl } from '@/lib/serverUrl';
 import { clayPress, colors, hairline, radius, shadow, space, type } from '@/lib/theme';
@@ -85,6 +87,8 @@ function shortMoment(iso: string | null): string {
 export default function HomeScreen() {
   const serverUrl = useServerUrl();
   const petsQuery = usePets();
+  const camerasQuery = useCameras();
+  const todayQuery = useCameraToday();
   const [selectedPetId, setSelectedPetId] = useState<string | null>(null);
   const [lastResult, setLastResult] = useState<CheckPhotoResult | null>(null);
   const [showDetail, setShowDetail] = useState(false);
@@ -121,6 +125,13 @@ export default function HomeScreen() {
   const activePetId =
     selectedPetId && pets.some((p) => p.id === selectedPetId) ? selectedPetId : (pets[0]?.id ?? null);
   const activePet = pets.find((p) => p.id === activePetId) ?? null;
+  const activeCameras = camerasForPet(camerasQuery.data?.items ?? [], activePetId);
+  const cameraObservation = summarizeCameraObservation(
+    activeCameras,
+    todayQuery.data?.items,
+    todayQuery.isPending,
+    todayQuery.isError,
+  );
 
   const portraitQuery = usePortraitToday(activePetId);
   const todayShot = portraitQuery.data?.items[0] ?? null;
@@ -150,7 +161,7 @@ export default function HomeScreen() {
     return (
       <Screen>
         <BrandBar />
-        <PageHeader title="拍照" subtitle="拍一张它身上发白的地方" />
+        <PageHeader title="监测" subtitle="查看今天收到的观察与提醒" />
         <EmptyState
           title="还没连上服务端"
           subtitle="在「我的 → 高级设置」里填入地址，或者重新打开首次引导。"
@@ -164,17 +175,21 @@ export default function HomeScreen() {
     return (
       <Screen>
         <BrandBar />
-        <PageHeader title="拍照" subtitle="拍一张它身上发白的地方" />
+        <PageHeader title="监测" subtitle="查看今天收到的观察与提醒" />
         <EmptyState title="准备中…" />
       </Screen>
     );
+  }
+
+  if (petsQuery.isError) {
+    return (<Screen><BrandBar /><PageHeader title="监测" subtitle="查看今天收到的观察与提醒" /><EmptyState title="暂时无法获取宠物档案" subtitle="网络或服务暂时不可用，不能当作没有宠物。" /><PrimaryButton title="重试" onPress={() => void petsQuery.refetch()} /></Screen>);
   }
 
   if (pets.length === 0) {
     return (
       <Screen>
         <BrandBar />
-        <PageHeader title="拍照" subtitle="拍一张它身上发白的地方" />
+        <PageHeader title="监测" subtitle="查看今天收到的观察与提醒" />
         <EmptyState title="还没有你的守宫" subtitle="先花 10 秒建个档案，就能开始拍了" />
         <PrimaryButton title="创建档案" onPress={() => router.push('/pet/new')} />
       </Screen>
@@ -202,11 +217,11 @@ export default function HomeScreen() {
       />
 
       <View style={styles.pageHead}>
-        <Text style={styles.pageTitle}>今天看一眼</Text>
+        <Text style={styles.pageTitle}>今日监测</Text>
         <Note style={styles.pageSubtitle}>
           {activePet
-            ? `${activePet.name}的皮肤有没有发白，拍一张就知道。`
-            : '它的皮肤有没有发白，拍一张就知道。'}
+            ? `${activePet.name}的皮肤有没有发白，收到的观察与需要留意的事。`
+            : '它的皮肤有没有发白，收到的观察与需要留意的事。'}
         </Note>
       </View>
 
@@ -231,6 +246,23 @@ export default function HomeScreen() {
         </Group>
       ) : null}
 
+      <Group title="采集来源">
+        {camerasQuery.isError ? (
+          <View style={styles.observationBlock}><Text style={styles.observationTitle}>暂时无法获取来源状态</Text><Text style={styles.observationBody}>请检查网络后重试；这不代表今天没有画面。</Text><TextLink title="重试" onPress={() => void camerasQuery.refetch()} /></View>
+        ) : camerasQuery.isPending ? (
+          <Text style={styles.observationBody}>正在读取来源状态…</Text>
+        ) : activeCameras.length === 0 ? (
+          <View style={styles.observationBlock}><Text style={styles.observationTitle}>还没有关联采集来源</Text><Text style={styles.observationBody}>可以先手动查验，也可以添加兼容摄像头。</Text><TextLink title="查看设备" onPress={() => router.push('/devices')} /></View>
+        ) : (
+          <View style={styles.observationBlock}>
+            <Text style={styles.observationTitle}>{cameraObservation.title}</Text>
+            <Text style={styles.observationBody}>{cameraObservation.detail}</Text>
+            {todayQuery.isError ? (
+              <TextLink title="重试" onPress={() => void todayQuery.refetch()} />
+            ) : null}
+          </View>
+        )}
+      </Group>
       <View style={styles.shutterBlock}>
         <Hint style={styles.shutterHint}>
           {busy ? '正在看照片…（大约 3 秒）' : '对准它、靠近一点，光线亮一点更准'}
@@ -244,7 +276,7 @@ export default function HomeScreen() {
           style={({ pressed }) => [styles.shutter, busy && styles.busy, pressed && clayPress]}
         >
           <Ionicons name="camera-outline" size={32} color={colors.onPrimary} />
-          <Text style={styles.shutterText}>{busy ? '正在看…' : '拍照'}</Text>
+          <Text style={styles.shutterText}>{busy ? '正在查验…' : '手动查验'}</Text>
         </Pressable>
 
         <View style={styles.actionRow}>
@@ -449,6 +481,9 @@ const styles = StyleSheet.create({
   chipTextActive: {
     color: colors.onPrimary,
   },
+  observationBlock: { gap: space.xs, paddingVertical: space.sm },
+  observationTitle: { ...type.body, color: colors.foreground, fontWeight: '700' },
+  observationBody: { ...type.bodySm, color: colors.mutedForeground },
   shutterBlock: {
     alignItems: 'center',
     gap: space.xxxl,
