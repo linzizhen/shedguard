@@ -6,11 +6,19 @@
 
 ## 项目一句话
 
-shedguard：给爬宠主人的蜕皮管理工具。**主线是手机 App**（拍照查验蜕皮状态 + 手动蜕皮日志 + 护理知识库 + 卡皮风险评估），**设备自动监测并行开发**——摄像头在白天固定机位定时抓拍上传，服务端判定「是否正在蜕皮」，一旦检测到蜕皮白皮就推送提醒。第一版只支持干燥型地栖守宫（豹纹、肥尾）。
+shedguard：面向干燥型地栖守宫（豹纹、肥尾）的**软硬结合蜕皮监测产品，当前软件先行**。硬件负责定时采集与可靠上传，服务端分析，App 负责监测、提醒、护理与蜕完确认；手机拍照是辅助查验，现有摄像头是兼容与联调来源，均不替代最终硬件产品目标。
 
 > 2026-11-11 产品收缩：**弃用「下次蜕皮预测」**（个体周期数据凑不出统计量），改为「看到蜕皮白皮就提醒」的单图检测闭环。
 
 ## 当前阶段
+
+**2026-12-17：P46 安全块与 App 重构块已完成，CI 全绿。** `07079e9` 修复图片列表、metadata、原图及短时媒体令牌的跨账号读取并补 4 个回归；`4656004` 与 `6625487` 完成监测 / 记录 / 设备 / 我的四 Tab、监测总览、设备中心、来源宠物关联、首次向导和状态纯函数测试；`a1d4f8b` 修复 Python 3.13 最新 NumPy 类型存根触发的 mypy 错误。App 本地 `npm test` 20 项、TypeScript、Expo lint、Web 构建通过；服务端本地 647 项、覆盖率 94.12%、mypy 与 Ruff check 通过。最终 GitHub CI `https://github.com/linzizhen/shedguard/actions/runs/49993527581` 的 Python 3.12、Python 3.13、App 检查均通过。响应式截图、真机推送、正式硬件上板和真实连续数据仍未验收。
+
+- GitHub：`https://github.com/linzizhen/shedguard`；基线 `develop` 与远端一致，`6c82370` 的 CI 已真实核验成功：`https://github.com/linzizhen/shedguard/actions/runs/49188793364`。
+- 分支：`feature/hardware-first-app-refactor`；每块本地质量门通过后提交与上传，CI 通过才继续。规格已批准不等于 App 已完成。
+- 现场边界：保留进入任务前 7 份文档的路径迁移改动；不混入本轮提交，不删除或重置。没有实物、真实日序列、GMS 推送和 Debian 服务器验收的事项保持未验证。
+
+以下为按时间保留的历史交付记录；当前主线以本节首条及 `docs/plan.md` §4 为准。
 
 **2026-12-11：P40 安全与部署基线全部完成（1–6）。** 可信代理真实 IP、备份与恢复、`/metrics`、安全默认值、密钥轮换、**Docker + Caddy 部署（本机容器实测通过）**、**PWA 可安装**。服务端 **643 测试 / 覆盖率 94.05% / ruff 与 mypy（172 文件）全绿**，App `tsc` / `eslint` / 单测全绿，CI 在 `8a26c06` 通过。部署文档 `docs/deploy.md`；服务器目标 `/opt/shedguard` + `/var/lib/shedguard`（Debian 13，需用户侧执行）。
 
@@ -204,7 +212,7 @@ shedguard/
 32. ~~P35 输入质量门（C 包「别瞎说话」）~~ —— 已完成（2026-11-25）。规格 `docs/specs/2026-11-25-input-quality-gate-design.md`。
     - **要解决的问题**：P22 实测「越糊越自信」——重模糊下蜕皮召回从 0.9231 掉到 0.3626，而平均置信度反而从 0.9557 升到 0.9770。抬 `state_min_confidence` 拦不住这种「确定的错」。
     - **四条门**（指标统一在「检测框外扩 8% 后缩放到 224×224」上算，与分类器输入一致）：`sharpness < 25.0`（灰度拉普拉斯方差）→ `too_blurry`；`lightness < 18.0`（CIE L\* 均值）→ `too_dark`；`saturated > 0.20`（任一通道 ≥250 的像素占比）→ `overexposed`；`detection is None` → `no_subject`。顺序「太糊 → 太暗 → 过曝」，命中即返回。
-    - **阈值怎么来的（不是拍脑袋）**：`D:\shedguard\.tmp\quality_probe2.py` 在 `ml/datasets/gecko-state-v2/valid` 的 349 张图上跑 9 档退化（baseline / blur-3/5/7 / bright-0.6 / bright-1.2 / glare-strong / combo / frame-640）× 真检测器 + 真分类器，产生 **3141 行逐行记录**（`quality_rows.jsonl`），再扫一遍阈值。**砍掉了「主体占比」门**——检测器会把框撑满画面，baseline p05 已 0.549，任何退化档几乎不变，无判别力；**过曝指标从「L\*≥80 占比」换成「近白像素占比」**——浅色品系大片高亮，前者 baseline max 0.619 会把好图误杀。
+    - **阈值怎么来的（不是拍脑袋）**：`D:\Harbor\01_Core\shedguard\.tmp\quality_probe2.py` 在 `ml/datasets/gecko-state-v2/valid` 的 349 张图上跑 9 档退化（baseline / blur-3/5/7 / bright-0.6 / bright-1.2 / glare-strong / combo / frame-640）× 真检测器 + 真分类器，产生 **3141 行逐行记录**（`quality_rows.jsonl`），再扫一遍阈值。**砍掉了「主体占比」门**——检测器会把框撑满画面，baseline p05 已 0.549，任何退化档几乎不变，无判别力；**过曝指标从「L\*≥80 占比」换成「近白像素占比」**——浅色品系大片高亮，前者 baseline max 0.619 会把好图误杀。
     - **最重要的一条结论：门不会提高模型准确率**。按档比较「被门拒掉」与「通过门」两组的模型错误率，多数档位被拒组反而更低（blur-7 被拒 11.6% vs 通过 21.2%；combo 4.5% vs 11.5%）——因为糊图让模型塌缩到预测 `normal`，而 `normal` 占数据 74%。**所以它的定位是「在无法可靠判断时拒绝发言」，不是「筛出更准的子集」**，验收必须写成行为断言（纯色块→too_blurry、棋盘格→通过、门关时行为不变）。
     - **实现**：新增 `server/src/shedguard_server/domain/quality.py`（`QualityReason` / `QualityMetrics` / `QualityVerdict` / `measure_quality` / `evaluate_quality`）；`services/shedding.py` 的 `SheddingService` 加 5 个质量参数与 `_check_quality`，`STATE_VERSION` 从 `"1"` 改 **`"2"`**（旧缓存重算）；`config.py` 加 5 项（`quality_gate_enabled` 默认 **false**、`quality_min_sharpness 25.0`、`quality_min_lightness 18.0`、`quality_max_saturated 0.20`、`quality_measure_size 224`）；迁移 `0011_shedding_quality.py` 加 `quality_reason VARCHAR(16) NULL`；`PetCheckResult` 与 `check-photo` 响应加 `quality_reason`，`ADVICE_BY_QUALITY` 四条人话建议；App `app/src/lib/resultCopy.ts` 的 `resultCopy(state, qualityReason?)` 与 `app/src/lib/types.ts` 的 `QualityReason`。
     - **默认关闭的理由**：现有测试里 10 多个文件用纯色块当上传图，实测纯色块经 JPEG 往返后 `sharpness = 0.00`，任何清晰度门都会把它们全拒，测编排的用例会集体失真。沿用 P23/P24 的做法：代码默认关，`.env.example` 与演示脚本显式开。本机 `server/.env` 已设 `SHEDGUARD_QUALITY_GATE_ENABLED=true`，启动日志会打印「输入质量门已启用/未启用」。
@@ -238,14 +246,14 @@ shedguard/
 - **YOLO 训练必须以完整权限运行**：`ultralytics` 在扫标签缓存与建 DataLoader 时用 `multiprocessing` 创建命名管道，沙箱 `workspace-write` 模式报 `PermissionError: [WinError 5]`。
 - 训练前把缓存目录指向仓库内：`$env:MPLCONFIGDIR=".tmp\mpl"`（默认写 `C:\Users\...\.matplotlib`，沙箱只读）、`$env:YOLO_CONFIG_DIR=".tmp\ultralytics"`、`$env:TORCH_HOME=".tmp\torch"`。
 - **torch 2.14 的 ONNX 导出需要 `onnxscript`**，缺了直接 `ModuleNotFoundError`；且它会把权重写成同名的 `.onnx.data` 并在临时目录 `rmdir`，沙箱下报 `PermissionError: [WinError 5]`。所以导出类训练命令要加完整权限，并让脚本把外部权重内联回单文件。
-- **启动服务用 `python -m shedguard_server`，不是 `uvicorn shedguard_server.app:app`**——模块里只有 `create_app` 工厂，没有模块级 `app`。需要 `$env:PYTHONPATH="D:\shedguard\server\src"`。
+- **启动服务用 `python -m shedguard_server`，不是 `uvicorn shedguard_server.app:app`**——模块里只有 `create_app` 工厂，没有模块级 `app`。需要 `$env:PYTHONPATH="D:\Harbor\01_Core\shedguard\server\src"`。
 - `pytest -q` 的最终统计行在 PowerShell 管道里会丢，要拿准确数字用 `pytest --junitxml=<file>` 再读 XML。
 - 含中文的源文件不能用 `Get-Content -Raw` / `Set-Content` 管道改写（默认按 GBK 解码，写回即乱码），一律用编辑工具。
 - 机器上设了指向 `127.0.0.1:7897` 的 `HTTP_PROXY`/`HTTPS_PROXY`，但代理常没在跑。所有 `pip` 与 `httpx` 命令前要清空这些变量，`httpx` 还要 `trust_env=False`。
 - **PowerShell 的 `Start-Process` 在本机起不来任何子进程**：环境里同时存在 `HTTPS_PROXY` 与 `https_proxy`（`NO_PROXY`/`no_proxy` 同理），`Start-Process` 复制环境字典时抛「已添加项。字典中的关键字:“https_proxy”所添加的关键字:“HTTPS_PROXY”」，连 `cloudflared --version` 都失败。改用 `scripts/spawn_bg.py`（`subprocess.Popen` + `DETACHED_PROCESS`）。
 - **`Invoke-WebRequest` / `Invoke-RestMethod` 对本机 HTTP 端口不可靠**：实测对 `http://127.0.0.1:8010/healthz` 报「无法连接到远程服务器」，而同一时刻 Python `urllib` 正常返回 200。验 HTTP 一律用 venv 的 python 写探针（探针里设 `$env:PYTHONIOENCODING='utf-8'`，否则中文 JSON 在控制台是乱码）。
 - `scripts/*.ps1` 必须存成 **UTF-8 带 BOM**（否则 PowerShell 5.1 按 GBK 解码报 `Unexpected token`），`scripts/*.cmd` 必须**纯 ASCII**（写中文报 `'…' is not recognized`）。`edit` 工具会掉 BOM，改完用 `[System.IO.File]::WriteAllText($p, $t, (New-Object System.Text.UTF8Encoding($true)))` 补回。
-- **ESP-IDF 固件构建**：本机 ESP-IDF v5.4.4 在 `C:\Espressif\frameworks\esp-idf-v5.4.4`，python 在 `C:\Espressif\python_env\idf5.4_py3.11_env\Scripts`，git 在 `C:\Espressif\tools\idf-git\2.44.0\cmd`。PowerShell 执行策略挡 `export.ps1`，且 `export.bat` 找不到 python（本机无全局 python）——要先把上面 python/git 目录加进 `PATH` 再 `call export.bat`。`.tmp/idf.bat` 是现成的封装：`cmd /c "D:\shedguard\.tmp\idf.bat idf.py build"`。首次 `set-target` 会从组件注册表下载 `esp32-camera`，构建必须在完整权限（danger-full-access）下跑，因为它要写 `C:\Espressif`。
+- **ESP-IDF 固件构建**：本机 ESP-IDF v5.4.4 在 `C:\Espressif\frameworks\esp-idf-v5.4.4`，python 在 `C:\Espressif\python_env\idf5.4_py3.11_env\Scripts`，git 在 `C:\Espressif\tools\idf-git\2.44.0\cmd`。PowerShell 执行策略挡 `export.ps1`，且 `export.bat` 找不到 python（本机无全局 python）——要先把上面 python/git 目录加进 `PATH` 再 `call export.bat`。`.tmp/idf.bat` 是现成的封装：`cmd /c "D:\Harbor\01_Core\shedguard\.tmp\idf.bat idf.py build"`。首次 `set-target` 会从组件注册表下载 `esp32-camera`，构建必须在完整权限（danger-full-access）下跑，因为它要写 `C:\Espressif`。
 
 ## 待确认
 
