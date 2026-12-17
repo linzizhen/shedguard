@@ -123,7 +123,8 @@ App 在 `app/` 执行 `npm test`、`npx tsc --noEmit`、`npx expo lint`、`npm r
 |---|---|---|---|
 | 调整前基线 | 远端与本地一致；Node 24.21.0、项目 Python 3.14.6 可用 | `6c82370`；[CI 成功](https://github.com/linzizhen/shedguard/actions/runs/49188793364) | 不是本轮改动的验收 |
 | 规格 | 已形成设计；用户授权功能取舍并明确字号与排版要求 | 待记录 | 批准不等于已实现 |
-| 安全块 | Python 3.12：4 个跨账号图片读取回归通过；全套后端 647 项通过、覆盖率 93.39%、ruff 与 mypy 全绿 | 待上传 | 需 GitHub CI 通过后才完成；鉴权关闭的本地开发模式仍按既有契约放行 |
-| App 重构 | 未开始 | 待记录 | 不把设计写成已完成 |
+| 安全块 | Python 3.12：4 个跨账号图片读取回归通过；全套后端 647 项通过、覆盖率 94.12%、Ruff check 与 mypy 全绿 | `07079e9`；GitHub CI `49989737922` 已通过 | 鉴权关闭的本地开发模式仍按既有契约放行 |
+| App 重构 | `npm test` 20 项、`tsc --noEmit`、`expo lint`、`build:web` 全部通过；新增多宠物来源关联、失败 / 缺失 / 暂停 / 0 张 / 未检出 / 今日见过场景测试 | `4656004`；GitHub CI `49989737922` 的 App 检查已通过 | 响应式截图、iOS / Android 真机、正式硬件上板、推送真链路仍未验收 |
+| CI 兼容修复 | Python 3.13 严格 mypy 在最新 NumPy 类型存根下暴露 `domain/metrics.py` 色相通道类型不匹配；显式收窄为 `uint8`，运行时逻辑不变 | `a1d4f8b`；同一 GitHub CI 运行三项全绿 | 本地 Ruff format check 受现有全仓格式差异影响，CI 只执行 `ruff check`；未对无关文件做全仓格式化 |
 
 后续每块用真实命令、提交和 CI 运行更新本节；同步 `plan.md` 与 `handoff.md`。真实硬件、推送、真实连续数据与服务器部署验收仍独立记录。
