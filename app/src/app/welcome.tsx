@@ -15,7 +15,7 @@ import {
   Screen,
   TextLink,
 } from '@/components/ui';
-import { useCreatePet } from '@/hooks/usePets';
+import { useCreatePet, usePets } from '@/hooks/usePets';
 import { markOnboarded } from '@/lib/onboarding';
 import { saveServerUrl, useServerUrl } from '@/lib/serverUrl';
 import { colors, hairline, radius, space, type } from '@/lib/theme';
@@ -31,6 +31,8 @@ export default function WelcomeScreen() {
   const [addressDraft, setAddressDraft] = useState('');
   const [error, setError] = useState<string | null>(null);
   const createPet = useCreatePet();
+  const petsQuery = usePets();
+  const pets = petsQuery.data?.items ?? [];
 
   const trimmedName = name.trim();
   const needsAddress = serverUrl === '';
@@ -109,21 +111,26 @@ export default function WelcomeScreen() {
         <>
           <View style={styles.hero}>
             <Text style={styles.eyebrow}>守宫蜕皮小助手</Text>
-            <Text style={styles.title}>别错过它蜕皮的那几天</Text>
+            <Text style={styles.title}>让每次观察都有记录</Text>
             <Text style={styles.subtitle}>
-              拍一张照片，它就会告诉你守宫是不是要蜕皮了。整个过程只要几秒。
+              shedguard 面向软硬件协同监测。设备定时采集，服务端分析，App 展示观察与提醒；当前也可手动查验。
             </Text>
           </View>
 
           <Divider />
 
           <View style={styles.stepsBlock}>
-            <Step text="把手机对准守宫身上发白的地方" index={1} />
-            <Step text="点一下拍照，等几秒" index={2} />
-            <Step text="看结果：正在蜕皮 / 还没到" index={3} />
+            <Step text="建立守宫档案并关联采集来源" index={1} />
+            <Step text="设备定时采集，服务端整理观察" index={2} />
+            <Step text="查看提醒，记录蜕完检查结果" index={3} />
           </View>
 
-          <PrimaryButton title="开始" onPress={() => setStep(1)} />
+          <PrimaryButton
+            title={petsQuery.isPending ? '正在读取档案…' : '开始设置'}
+            onPress={() => setStep(pets.length > 0 ? 2 : 1)}
+            disabled={petsQuery.isPending || petsQuery.isError}
+          />
+          {petsQuery.isError ? <Text style={styles.error}>暂时无法读取宠物档案，请稍后重试。</Text> : null}
           <TextLink title="跳过" onPress={() => void finish()} />
         </>
       ) : null}
@@ -181,22 +188,22 @@ export default function WelcomeScreen() {
         <>
           <View style={styles.hero}>
             <Text style={styles.eyebrow}>第 3 步</Text>
-            <Text style={styles.title}>准备好了</Text>
+            <Text style={styles.title}>监测空间已准备好</Text>
             <Text style={styles.subtitle}>
               {trimmedName.length > 0 ? `${trimmedName}的档案已经建好。` : '档案已经建好。'}
-              现在拍第一张照片试试吧。
+              可以先查看监测；设备接入后，这里会显示收到的观察和提醒。
             </Text>
           </View>
 
           <Divider />
 
           <View style={styles.stepsBlock}>
-            <Text style={styles.bullet}>光线要亮，别开闪光灯</Text>
-            <Text style={styles.bullet}>让守宫占满画面中间</Text>
-            <Text style={styles.bullet}>重点拍身上发白的地方</Text>
+            <Text style={styles.bullet}>在「设备」中管理 RTSP 或萤石云来源</Text>
+            <Text style={styles.bullet}>在「监测」中查看采集证据和提醒</Text>
+            <Text style={styles.bullet}>手动查验是辅助观察，不替代自动监测</Text>
           </View>
 
-          <PrimaryButton title="去拍第一张" onPress={() => void finish()} />
+          <PrimaryButton title="进入监测" onPress={() => void finish()} />
           <TextLink title="稍后再说" onPress={() => void finish()} />
         </>
       ) : null}

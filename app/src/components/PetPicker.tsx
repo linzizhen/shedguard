@@ -10,10 +10,14 @@ export function PetPicker({
   pets,
   selectedId,
   onSelect,
+  onClear,
+  allowNone = false,
 }: {
   pets: Pet[];
-  selectedId: string | null;
+  selectedId: string | null | undefined;
   onSelect: (petId: string) => void;
+  onClear?: () => void;
+  allowNone?: boolean;
 }) {
   return (
     <ScrollView
@@ -40,6 +44,21 @@ export function PetPicker({
           </Pressable>
         );
       })}
+      {allowNone ? (
+        <Pressable
+          onPress={onClear}
+          hitSlop={4}
+          accessibilityRole="button"
+          accessibilityState={{ selected: selectedId === null }}
+          style={({ pressed }) => [
+            styles.chip,
+            selectedId === null ? styles.chipActive : styles.chipIdle,
+            pressed && clayPress,
+          ]}
+        >
+          <Text style={selectedId === null ? styles.chipTextActive : styles.chipTextIdle}>不关联</Text>
+        </Pressable>
+      ) : null}
     </ScrollView>
   );
 }
