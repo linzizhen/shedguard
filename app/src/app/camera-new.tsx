@@ -10,6 +10,7 @@ import { Divider, Eyebrow, Field, PrimaryButton, Screen } from '@/components/ui'
 import { PetPicker } from '@/components/PetPicker';
 import { usePets } from '@/hooks/usePets';
 import { useCreateCamera, useTestCamera } from '@/hooks/useCameras';
+import { cameraPetSelection } from '@/lib/monitoringCopy';
 import type { CameraProvider } from '@/lib/types';
 import { clayPress, colors, hairline, radius, space, type } from '@/lib/theme';
 
@@ -30,7 +31,8 @@ export default function CameraNewScreen() {
   const [petSelection, setPetSelection] = useState<string | null | undefined>(undefined);
   const petsQuery = usePets();
   const pets = petsQuery.data?.items ?? [];
-  const selectedPetId = petSelection === undefined && pets.length === 1 ? pets[0].id : petSelection;
+  const petDefaults = cameraPetSelection(pets);
+  const selectedPetId = petSelection === undefined ? petDefaults.petId : petSelection;
 
   const create = useCreateCamera();
   const test = useTestCamera();
@@ -41,7 +43,7 @@ export default function CameraNewScreen() {
       ? url.trim() === ''
       : serial.trim() === '' || appKey.trim() === '' || appSecret.trim() === '');
   const busy = create.isPending || test.isPending;
-  const needsPetSelection = pets.length > 1 && petSelection === undefined;
+  const needsPetSelection = petDefaults.needsChoice && petSelection === undefined;
 
   const onSave = () => {
     if (missing) {
