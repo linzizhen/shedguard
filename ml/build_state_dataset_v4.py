@@ -314,6 +314,45 @@ def main() -> int:
 """
     (TARGET / "dataset_card.md").write_text(card, encoding="utf-8")
 
+    readme = f"""# gecko-state-v4 数据目录说明
+
+这是 P48 清理后的豹纹 / 肥尾守宫蜕皮状态二分类数据集（`normal` / `shedding`），共 **{stats['total']} 张**。
+
+## 目录结构
+
+```text
+gecko-state-v4/
+├── train/
+│   ├── normal/      {counts['train']['normal']} 张（正常，未见蜕皮）
+│   └── shedding/    {counts['train']['shedding']} 张（正在蜕皮）
+├── valid/
+│   ├── normal/      {counts['valid']['normal']} 张
+│   └── shedding/    {counts['valid']['shedding']} 张
+├── test/
+│   ├── normal/      {counts['test']['normal']} 张
+│   └── shedding/    {counts['test']['shedding']} 张
+├── manifest.csv      244 张逐图来源 / 标签来源 / 分组 / 尺寸 / dHash（可追溯）
+├── stats.json        数量、来源、剔除统计、dataset_hash
+├── labels.json       类别顺序与输入尺寸（服务端 / 训练读取）
+├── dataset_card.md   数据集卡（口径、清洗步骤、已知限制）
+└── README.md         本文件
+```
+
+## 使用
+
+- 训练：`ml/train_state_classifier.py --dataset ml/datasets/gecko-state-v4 --name <name>`
+- 重建：`.venv\\Scripts\\python.exe ml\\build_state_dataset_v4.py`（读取 `data/state-dataset-v4-curation.csv`）
+- 训练/评估不得使用 `test/` 调参；`valid/` 用于选 checkpoint。
+- 图像统一为 JPEG，输入尺寸 {INPUT_SIZE}×{INPUT_SIZE}（训练脚本自行缩放）。
+
+## 边界
+
+- 只含目标物种，不含 `gecko-abnormal` 疾病 / 外伤图、其他爬宠、蒙白图。
+- 全部为可见光网络图（真实饲养箱数据仍为零）；完整口径与限制见 `dataset_card.md`。
+- 历史数据集 `gecko-state`（v1，作废）、`gecko-state-v2`（旧部署训练集）、`gecko-state-v3`（实验）保留在上级目录，不要与本目录混用。
+"""
+    (TARGET / "README.md").write_text(readme, encoding="utf-8")
+
     print(json.dumps(stats, ensure_ascii=False, indent=2))
     return 0
 
