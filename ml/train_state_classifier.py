@@ -66,19 +66,41 @@ def collect(split: str, labels: tuple[str, ...]) -> list[tuple[Path, int]]:
     return items
 
 
-def build_transforms(imgsz: int) -> tuple[Any, Any]:
+def build_transforms(imgsz: int, augment: str = "baseline") -> tuple[Any, Any]:
     normalize = transforms.Normalize(
         mean=(0.485, 0.456, 0.406), std=(0.229, 0.224, 0.225)
     )
-    train_transform = transforms.Compose(
-        [
-            transforms.RandomResizedCrop(imgsz, scale=(0.7, 1.0)),
-            transforms.RandomHorizontalFlip(),
-            transforms.ColorJitter(brightness=0.25, contrast=0.25, saturation=0.2),
-            transforms.ToTensor(),
-            normalize,
-        ]
-    )
+    if augment == "strong":
+        # 面向真实机位（低清、模糊、反光、亮度变化）的域随机化增强。
+        train_transform = transforms.Compose(
+            [
+                transforms.RandomResizedCrop(
+                    imgsz, scale=(0.55, 1.0), ratio=(0.75, 1.333)
+                ),
+                transforms.RandomHorizontalFlip(),
+                transforms.RandomRotation(15),
+                transforms.ColorJitter(
+                    brightness=0.35, contrast=0.35, saturation=0.30, hue=0.04
+                ),
+                transforms.RandomApply(
+                    [transforms.GaussianBlur(kernel_size=3, sigma=(0.1, 1.8))],
+                    p=0.25,
+                ),
+                transforms.ToTensor(),
+                normalize,
+                transforms.RandomErasing(p=0.15, scale=(0.02, 0.12), ratio=(0.5, 2.0)),
+            ]
+        )
+    else:
+        train_transform = transforms.Compose(
+            [
+                transforms.RandomResizedCrop(imgsz, scale=(0.7, 1.0)),
+                transforms.RandomHorizontalFlip(),
+                transforms.ColorJitter(brightness=0.25, contrast=0.25, saturation=0.2),
+                transforms.ToTensor(),
+                normalize,
+            ]
+        )
     # 服务端只做 resize + 归一化，没有中心裁剪，所以评估也必须 Resize 到整图。
     eval_transform = transforms.Compose(
         [
@@ -205,6 +227,19 @@ def parse_args() -> argparse.Namespace:
         help="数据集根目录（含 labels.json 与 train/valid/test），默认 ml/datasets/gecko-state",
     )
     parser.add_argument("--device", default="", help="留空自动选择；也可显式指定 cpu / 0")
+    parser.add_argument(
+        "--augment",
+        default="baseline",
+        choices=["baseline", "strong"],
+        help="训练增强：baseline 保持旧行为；strong 增加旋转/模糊/更强色彩扰动与随机擦除",
+    )
+    parser.add_argument("--label-smoothing", type=float, default=0.0)
+    parser.add_argument("--weight-decay", type=float, default=1e-4)
+    parser.add_argument(
+        "--freeze-backbone",
+        action="store_true",
+        help="仅微调 resnet18 的 layer4 与 fc（小样本时减少过拟合）",
+    )
     return parser.parse_args()
 
 
@@ -230,7 +265,7 @@ def main() -> None:
         if args.device
         else ("cuda" if torch.cuda.is_available() else "cpu")
     )
-    train_transform, eval_transform = build_transforms(args.imgsz)
+    train_transform, eval_transform = build_transforms(args.imgsz, augment=args.augment)
     train_loader = DataLoader(
         CropDataset(train_items, train_transform),
         batch_size=args.batch,
@@ -249,9 +284,19 @@ def main() -> None:
     )
 
     model = build_model(args.arch, class_count).to(device)
+    if args.freeze_backbone:
+        if args.arch != "resnet18":
+            raise SystemExit("--freeze-backbone 目前只支持 resnet18")
+        for param_name, parameter in model.named_parameters():
+            parameter.requires_grad = param_name.startswith(("layer4", "fc"))
 
-    criterion = nn.CrossEntropyLoss(weight=class_weights(train_items, class_count).to(device))
-    optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
+    criterion = nn.CrossEntropyLoss(
+        weight=class_weights(train_items, class_count).to(device),
+        label_smoothing=args.label_smoothing,
+    )
+    optimizer = torch.optim.AdamW(
+        model.parameters(), lr=args.lr, weight_decay=args.weight_decay
+    )
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.epochs)
 
     run_dir = RUNS_DIR / args.name
@@ -304,6 +349,10 @@ def main() -> None:
         "imgsz": args.imgsz,
         "batch": args.batch,
         "lr": args.lr,
+        "weight_decay": args.weight_decay,
+        "label_smoothing": args.label_smoothing,
+        "augment": args.augment,
+        "freeze_backbone": bool(args.freeze_backbone),
         "seed": SEED,
         "device": str(device),
         "labels": list(labels),
@@ -314,10 +363,10 @@ def main() -> None:
         },
         "best_valid_accuracy": round(best_accuracy, 4),
         "test": {"accuracy": round(test_accuracy, 4), **summarize(confusion, labels)},
-        "weights": best_path.as_posix(),
-        "onnx": onnx_path.as_posix(),
+        "weights": best_path.relative_to(PROJECT_ROOT).as_posix(),
+        "onnx": onnx_path.relative_to(PROJECT_ROOT).as_posix(),
         "onnx_bytes": onnx_path.stat().st_size,
-        "labels_file": labels_path.as_posix(),
+        "labels_file": labels_path.relative_to(PROJECT_ROOT).as_posix(),
     }
     (run_dir / "summary.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
