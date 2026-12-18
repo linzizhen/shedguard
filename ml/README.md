@@ -5,7 +5,7 @@
 | 模型 | 任务 | 产物 | 服务端配置 |
 |---|---|---|---|
 | 检测器 | 守宫在画面里的哪个位置 | `ml/models/gecko-det.onnx` | `SHEDGUARD_DETECTOR_MODEL` |
-| 状态分类器 | 裁剪出的守宫处于哪个蜕皮阶段 | `ml/models/gecko-state-v2.onnx` + `.labels.json` | `SHEDGUARD_STATE_MODEL` |
+| 状态分类器 | 裁剪出的守宫处于哪个蜕皮阶段 | `ml/models/gecko-state-v2.onnx` + `.labels.json`（**当前默认部署**）；候选 `gecko-state-v4b.onnx` 见 P48 一节 | `SHEDGUARD_STATE_MODEL` |
 
 分开训的理由：状态定义会反复调整（先是「蜕皮中」，后来加了「蒙白」，将来可能还要分「卡皮」），而「守宫在哪」这个任务半年不用动。捆在一个模型里，每改一次状态定义就要重训一次检测器。
 
@@ -219,6 +219,36 @@ $env:PYTHONIOENCODING="utf-8"
 - **`L* ≥ 80` 当过曝指标**：浅色品系（白化、暴雪）大片高亮，baseline 的 max 到 0.619，会把好图误杀 → 换成「任一通道 ≥250 的像素占比」，baseline p95 只有 0.053。
 
 **必须记住的一条结论：门不会提高模型准确率。** 按档比较「被门拒掉」与「通过门」两组的模型错误率，多数档位被拒组反而更低（blur-7：被拒 11.6% vs 通过 21.2%）。原因是糊图让模型塌缩到预测 `normal`，而 `normal` 占数据 74%，被拒那批里多数真的是 normal。所以它的价值是「看不清时拒绝发言」，验收只能写成行为断言。
+
+## P48：数据集 v4 重整理与候选模型 gecko-state-v4b（2026-12-18）
+
+用户实测临时检测网页后反馈准确率不行。审计 `gecko-state-v2`（1208 张）发现：精确重复 8 组 16 张（3 组跨 split）、Roboflow 同源 base 重复 27 组 54 张（9 组跨 split）、dHash ≤ 8 有 42 对（22 对跨 split）；845 张 normal 中 38 张原图带 `gecko-abnormal` 标注；CLIP 零样本物种筛查 + 人工抽检显示 normal 中约 46/913、shedding 中约 61/295 是目标物种（豹纹 / 肥尾守宫），其余为变色龙、鬣蜥、鬃狮蜥等，存在**物种与标签混杂**；v2 自评 test 0.9375，但 47 个错误中 35 个为 normal→shedding，旧测试集目标物种 11 张上仅 0.7273。
+
+重整理方案见 `docs/specs/2026-12-18-dataset-v4-design.md`，产物：
+
+```powershell
+# 1) 构建 v4（读取已入库的 data/state-dataset-v4-curation.csv；不修改 L1 与 v1/v2/v3）
+.\.venv\Scripts\python.exe ml\build_state_dataset_v4.py
+# 2) 训练候选（旧训练配置 / 强增强 / 强增强 + 冻骨干）
+$env:TORCH_HOME=".tmp\torch"; $env:MPLCONFIGDIR=".tmp\mpl"; $env:TEMP=".tmp"; $env:TMP=".tmp"
+.\.venv\Scripts\python.exe ml\train_state_classifier.py --name gecko-state-v4 --dataset ml\datasets\gecko-state-v4 --arch resnet18 --epochs 15
+.\.venv\Scripts\python.exe ml\train_state_classifier.py --name gecko-state-v4a --dataset ml\datasets\gecko-state-v4 --arch resnet18 --epochs 30 --augment strong --label-smoothing 0.05 --weight-decay 0.0005
+.\.venv\Scripts\python.exe ml\train_state_classifier.py --name gecko-state-v4b --dataset ml\datasets\gecko-state-v4 --arch resnet18 --epochs 30 --augment strong --label-smoothing 0.05 --weight-decay 0.0005 --freeze-backbone
+```
+
+`gecko-state-v4`：244 张（train 99 normal / 73 shedding、valid 21/15、test 21/15），来源为 v2 目标子集 93 张 + 采集裁剪图人工复核 151 张；按 base / SHA-256 / dHash ≤ 8 分组去重，禁止同组跨 split；剔除病伤、非目标物种与标签冲突组；`manifest.csv` / `stats.json` / `dataset_card.md` 使用相对路径。
+
+| 模型 | v4 干净测试集（36 张） | normal P / R | shedding P / R | valid 准确率 |
+|---|---|---|---|---|
+| v2（旧默认） | 0.7222 | 0.923 / 0.571 | 0.609 / 0.933 | 0.8056 |
+| v4 基线 | 0.7778 | 0.810 / 0.810 | 0.733 / 0.733 | 0.6944 |
+| v4a 强增强 | 0.7778 | 0.741 / 0.952 | 0.889 / 0.533 | 0.7500 |
+| **v4b 强增强 + 冻骨干** | **0.8611** | **0.944 / 0.810** | **0.778 / 0.933** | **0.8611** |
+
+- `v4b` 是当前最佳候选：在 v4 干净测试集比 v2 高 13.9 个百分点，normal 误报明显减少；旧测试集 112 张（含大量非目标物种与旧泄漏）上 v4b 为 0.7857、v2 为 0.9375，不能与 v4 测试集直接比较，仅作连续性记录。
+- 用户 3 张测试图：v2 把黄色守宫图 `090011...` 判成 shedding 0.9988，v4b 改判 normal 0.9956；白底图 `085932...` 仍先被服务端质量门判 `overexposed`（属于质量门阈值问题，不是分类器）。
+- **默认部署仍为 `gecko-state-v2`**（未改 `SHEDGUARD_STATE_MODEL`）；v4b 需用户用真实饲养箱照片确认后再决定切换。真实机位数据仍为 0（P48-D）。
+- `ml/train_state_classifier.py` 新增 `--augment strong`、`--label-smoothing`、`--weight-decay`、`--freeze-backbone` 选项；summary 内路径改为相对路径。ONNX 导出在本机沙箱下会因清理 `ml/models/` 临时外部权重目录报 `PermissionError`，导出步骤需完整权限（训练本身无需）。
 
 ## 已知限制
 
