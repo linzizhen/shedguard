@@ -2,7 +2,7 @@
 
 > 目的：让任何人（包括未来的 AI 代理）一眼看清「项目里有哪些数据、从哪来、多大、能不能再生、喂给哪个模型、现在还有效吗」。
 > 维护约定：新增数据必须先在本文件登记，再改脚本；作废版本在 §5 加墓碑行，不删历史记录。
-> 生成日期 2026-11-27；数据规模以当日磁盘为准。
+> 生成日期 2026-11-27；2026-12-18 P48 更新（新增 v4 候选数据集与 curation 人工清单，v2/v3 记录保留）。数据规模以当日磁盘为准。
 
 ## 0. 一句话
 
@@ -26,12 +26,15 @@
 | `data/collected_crops/review.csv` | 人工逐张判定：`cluster_id,source,repr_name,repr_crop,member_count,auto_votes,label,reason` | 325 条（含表头 326 行） | **L1 人工** | ❌ 否 | **硬资产** |
 | `ml/datasets/gecko-det/` | 检测集，单类 `gecko`，分割多边形转外接框 | 1120 图 / 1124 框（train 659、valid 349、test 112）；`dataset.yaml` + `stats.json` | L3 | ✅ 是（`prepare_detection_dataset.py`） | 现行，检测器训练集 |
 | `ml/datasets/gecko-state/` | 状态分类集 **v1**，`normal` 845 / `shedding` 275 | 1120 图（train 507/152、valid 258/91、test 80/32）；`labels.json` + `stats.json` | L3 | ✅ 是（`build_state_dataset.py`） | **已作废**，见 §5 |
-| `ml/datasets/gecko-state-v2/` | 状态分类集 **v2** = v1 + 88 张人工复核网络图 | 1208 图（train 575/172、valid 258/91、test 80/32）；`labels.json` + `stats.json` | L3 | ✅ 是（`build_state_dataset_v2.py`） | **当前部署版** |
+| `ml/datasets/gecko-state-v2/` | 状态分类集 **v2** = v1 + 88 张人工复核网络图 | 1208 图（train 575/172、valid 258/91、test 80/32）；`labels.json` + `stats.json` | L3 | ✅ 是（`build_state_dataset_v2.py`） | **当前默认部署模型训练集**；已知存在跨划分近重复、病伤图、非目标物种与物种-标签混杂，P48 起不再作为清洗目标 |
 | `ml/datasets/gecko-state-v3/` | 状态分类集 **v3** = v2 + 298 张置信度硬门控网络图 | 1506 图（train 627/418、valid 258/91、test 80/32）；`labels.json` + `stats.json` | L3 | ✅ 是（`build_state_dataset_v3.py`） | **实验版，未部署** |
+| `ml/datasets/gecko-state-v4/` | 状态分类集 **v4（P48 清理版）** = v2 目标物种子集 93 + 采集人工复核 151；只保留豹纹 / 肥尾守宫、去重分组隔离、剔除 abnormal 与非目标物种 | 244 图（train 99/73、valid 21/15、test 21/15）；`labels.json` + `stats.json` + `manifest.csv` + `dataset_card.md` | L3 | ✅ 是（`ml/build_state_dataset_v4.py` 读取 `data/state-dataset-v4-curation.csv`） | **候选数据集**；用于 `gecko-state-v4b` 候选模型（v4 干净测试集 0.8611）；默认部署仍为 v2，待用户真实样本确认 |
+| `data/state-dataset-v4-curation.csv` | P48 人工整理清单：v2 目标子集 + 采集目标候选人工复核的来源、标签与物种筛查 | 264 条候选记录（经近重复合并与 1 个标签冲突组丢弃后产出 v4 244 张）；3 张明显误筛 / 病伤图已从清单剔除并记录在审计报告 | **L1 人工** | ❌ 否 | 已入库（`.gitignore` 例外）；`gecko-state-v4` 构建输入 |
 | `ml/models/gecko-det.onnx` | 检测器导出（12.2 MB） | — | L3 | ✅ 是（`train_detector.py`） | 现行 |
-| `ml/models/gecko-state-v2.onnx` + `.labels.json` | 状态分类器 v2 导出（42.7 MB） | — | L3 | ✅ 是（`train_state_classifier.py --name gecko-state-v2`） | **当前部署模型** |
+| `ml/models/gecko-state-v2.onnx` + `.labels.json` | 状态分类器 v2 导出（42.7 MB） | — | L3 | ✅ 是（`train_state_classifier.py --name gecko-state-v2`） | **当前默认部署模型**（未切换） |
 | `ml/models/gecko-state-v3.onnx` + `.labels.json` | 状态分类器 v3 导出（42.7 MB） | — | L3 | ✅ 是 | 实验，未部署 |
-| `ml/runs/` | 训练权重与评估记录：`gecko-det/summary.json`、`gecko-state-v2/{summary.json,weights/best.pt}`、`robustness/`、`quality-gate/`、`zeroshot/`、`threshold-swap-v2v3.json` | ≈ 45 MB | L3 | ✅ 是 | 评估档案，`best.pt` 42.7 MB 可删（onnx 已导出） |
+| `ml/models/gecko-state-v4b.onnx` + `.labels.json` | P48 候选状态分类器（resnet18，强增强 + 冻结前层），42.7 MB | — | L3 | ✅ 是（`train_state_classifier.py --name gecko-state-v4b --dataset ml/datasets/gecko-state-v4 --augment strong --freeze-backbone ...`） | 候选，待用户真实样本确认；未替换默认 |
+| `ml/runs/` | 训练权重与评估记录：`gecko-det/summary.json`、`gecko-state-v2/{summary.json,weights/best.pt}`、`gecko-state-v4*/summary.json`、`robustness/`、`quality-gate/`、`zeroshot/`、`threshold-swap-v2v3.json` | ≈ 180 MB（新增 v4 三个候选权重） | L3 | ✅ 是 | 评估档案，权重可删（onnx 已导出） |
 
 ## 3. 血缘（谁生成谁）
 
@@ -56,15 +59,27 @@ $env:PYTHONPATH="server\src"
 .\.venv\Scripts\python.exe ml\review_collected.py                   # → review.csv（需人工逐张判定）
 .\.venv\Scripts\python.exe ml\build_state_dataset_v2.py             # → gecko-state-v2
 .\.venv\Scripts\python.exe ml\build_state_dataset_v3.py             # → gecko-state-v3（可选，实验）
+.\.venv\Scripts\python.exe ml\build_state_dataset_v4.py             # → gecko-state-v4（P48，读取 curation 清单）
 ```
+
+P48-C 候选模型训练（与 v2 同配置基线 / 强增强冻骨干）：
+
+```powershell
+$env:TORCH_HOME=".tmp\torch"; $env:MPLCONFIGDIR=".tmp\mpl"; $env:TEMP=".tmp"; $env:TMP=".tmp"
+.\.venv\Scripts\python.exe ml\train_state_classifier.py --name gecko-state-v4 --dataset ml\datasets\gecko-state-v4 --arch resnet18 --epochs 15
+.\.venv\Scripts\python.exe ml\train_state_classifier.py --name gecko-state-v4b --dataset ml\datasets\gecko-state-v4 --arch resnet18 --epochs 30 --augment strong --label-smoothing 0.05 --weight-decay 0.0005 --freeze-backbone
+```
+
+> 本机 ONNX 导出会写 `ml/models/` 并清理临时外部权重目录；在 DSH 沙箱下若报 `PermissionError: [WinError 5]`，该导出步骤需要以完整权限执行（训练本身不需要）。
 
 ## 5. 版本与墓碑
 
 | 版本 | 状态 | 依据 |
 |---|---|---|
 | `gecko-state`（v1） | **作废** | 1120 张图 100% 被 v2 覆盖（1112/1112 唯一字节相同）；保留仅为 v2 的构建基线，不要直接训练 |
-| `gecko-state-v2` | **部署版** | 测试准确率 0.9286 / 蜕皮召回 0.8125（`ml/README.md` §v2） |
+| `gecko-state-v2` | **当前默认部署模型训练集** | 测试准确率 0.9286 / 蜕皮召回 0.8125（`ml/README.md` §v2）；P48 审计发现跨划分近重复、38 张 abnormal 病伤图与大量非目标物种，物种与标签混杂；在 v4 干净测试集上准确率仅 0.7222 |
 | `gecko-state-v3` | **实验，未部署** | 弱模型打标导致精确率 0.7838（正常日约每 10 天误报 1 次） |
+| `gecko-state-v4` | **候选数据集（P48）** | 目标物种 244 张（train 99/73、valid 21/15、test 21/15）；`gecko-state-v4b` 在 v4 干净测试集 0.8611（normal P/R 0.944/0.810，shedding P/R 0.778/0.933）；默认部署未切换 |
 | 外部「蜕皮 - v2」Roboflow 包 | **不采纳** | 审计为 `gecko1` 的重复导出：1135 源图 100% 重合，极限新增 9 张，且含 3105 个重复文件、1803 个空标签、`gecko-abnormal` 为疾病/外伤标注 |
 
 ## 6. 保护清单（删前必须确认）
@@ -72,14 +87,16 @@ $env:PYTHONPATH="server\src"
 - `data/raw/gecko1/`：1163 图 + 1163 标签（原始标注，无法复原）
 - `data/collected/*`：780 张抓取原图（来源分散，重抓结果不可重现）
 - `data/collected_crops/review.csv`：325 条人工判定（唯一的人工标注资产，且已入库 Git）
+- `data/state-dataset-v4-curation.csv`：P48 人工整理清单（264 条候选记录，已入库；v4 重建依赖）
 
 ## 7. 已知问题
 
-1. **重复副本占 47.8%**：`ml/datasets` 下 4954 个图像文件只有 2587 份唯一字节，2367 个重复文件、84.5 MB；原因是 v2 ⊃ v1、v3 ⊃ v2 各存一份完整拷贝。
-2. **血缘写死机器绝对路径**：`dataset.yaml` / `stats.json` 里有 `D:/shedguard/...`，违反 AGENTS.md「不得使用机器绝对路径」；换机或换盘符后 `dataset.yaml` 的 `path:` 会失效。
-3. **零红外 / 零真实机位**：全部是可见光网络图，真实饲养箱数据为 0（P12 阻塞于硬件）。
-4. **`gecko-abnormal` 是疾病/外伤**，不是「卡皮」，与产品硬边界「不做健康诊断」冲突；已排除，不得并入。
+1. **v2/v3 重复副本占 47.8%**：v2 ⊃ v1、v3 ⊃ v2 各存一份完整拷贝；v4 改为新版本独立目录，仅 244 张目标物种，不复制历史全集。
+2. **v4 已修复血缘绝对路径**：v4 的 `manifest.csv` / `stats.json` 全部使用相对路径；旧的 `dataset.yaml` / `stats.json` 仍有历史绝对路径记录（换机后需重跑生成脚本）。
+3. **零红外 / 零真实机位**：全部是可见光网络图，真实饲养箱数据为 0（P12 / P48-D 阻塞于真实数据）。
+4. **`gecko-abnormal` 是疾病/外伤**，不是「卡皮」，与产品硬边界「不做健康诊断」冲突；v4 已剔除（含 `gecko-abnormal` 标注及明显病伤图），不得并入。
 5. **蒙白类样本为零**：`gecko-shedding` 全是「皮正在掉」瞬间，没有静止蒙白态（P13 待 ≥150 张）。
+6. **v2 物种-标签混杂**：目标物种在 v2 中仅约 107 张且 normal/shedding 分布不均；v4 已限定目标物种并人工复核采集候选，但标签多为代理视觉复核（`label_source` 已区分），仍需要用户真实样本确认。
 
 ## 8. 维护规则
 
