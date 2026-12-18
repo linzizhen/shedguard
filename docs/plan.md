@@ -165,8 +165,8 @@ P47 只定义需求与采购基线，不直接下单、不锁定量产芯片；P
 | 子阶段 | 目标 | 状态 | 验收 / 产出 |
 |---|---|---|---|
 | P48-A | 审计 v2：重复与跨划分泄漏、标签 / 物种 / 域偏差、模型误判与真实样本失败模式 | ✅ 已完成（2026-12-18；审计结果与数据写入规格 §2） | `docs/specs/2026-12-18-dataset-v4-design.md` |
-| P48-B | 重组 `gecko-state-v4`：去重与分组隔离、剔除异常 / 非目标物种、标签复核、分组分层划分、清单与统计 | ✅ v4 已完成 → v5（修复视频泄漏、新增 86 张）→ **v6 最新整理版**：251 张（train 119/56、valid 26/12、test 26/12），剔除 9 张非目标 / 不清晰图，校验通过 | `ml/datasets/gecko-state-v6/` + `manifest.csv` / `stats.json` / `dataset_card.md`；`ml/build_state_dataset_v6.py` + `data/state-dataset-v6-curation.csv`；v4/v5 保留 |
-| P48-C | 重训状态分类器并同口径评估（v4 干净测试集、v2 兼容测试集、真实样本），输出对比与切换建议 | 🟡 候选持续评估：v6 清洗测试集（38 张）上 v5 0.9474、v4b 0.9211、v6 候选 0.8158、v2 0.6316；样本小、1 张约 2.6%，不据此切换；默认部署仍为 v2、临时页仍用 v4b | `ml/models/gecko-state-v4b.onnx`（临时页）、`v5.onnx` / `v5a.onnx`、`v6.onnx`（实验）+ `ml/runs/gecko-state-*/summary.json` + 规格 §4 / §8 / §9 |
+| P48-B | 重组 `gecko-state-v4`：去重与分组隔离、剔除异常 / 非目标物种、标签复核、分组分层划分、清单与统计 | ✅ v4 → v5 → v6 → **v7 最新整理版**：247 张（train 115/58、valid 24/13、test 24/13）；继续复核 agent_v5 新样本，剔除 3 张非目标 / 不清晰、纠正 4 张 normal→shedding（另 1 组冲突丢弃）；校验通过 | `ml/datasets/gecko-state-v7/` + `manifest.csv` / `stats.json` / `dataset_card.md`；`ml/build_state_dataset_v7.py` + `data/state-dataset-v7-curation.csv`；v4–v6 保留 |
+| P48-C | 重训状态分类器并同口径评估（v4 干净测试集、v2 兼容测试集、真实样本），输出对比与切换建议 | 🟡 候选持续评估：v7 清洗测试集（37 张）上 v5/v6 0.9730、v4b 0.9189、v7 候选 0.8919、v2 0.6757；1 张约 2.7% 样本差异，不据此切换；默认部署仍为 v2、临时页仍用 v4b | `ml/models/gecko-state-v4b.onnx`（临时页）、`v5` / `v5a` / `v6` / `v7`（实验）+ `ml/runs/gecko-state-*/summary.json` + 规格 §4 / §8 / §9 / §10 |
 | P48-D | 真实机位数据补充与阈值 / 质量门联动（需用户提供带真值标签的饲养箱照片） | ⬜ 待用户数据 | 真实机位测试集与校准记录 |
 
 P48-A / B / C 本轮提交：`84d51b0`（计划与审计规格）、`b7ac843`（数据集构建脚本与 curation 清单）、`b74d4be`（训练增强选项），经合并 `946f389` 进入 `develop`；合并后 GitHub CI 运行 `50203281356` 的 Python 3.12、Python 3.13、App 三路全绿（2026-12-18）。
@@ -278,6 +278,7 @@ P32 App 视觉重做已完成（令牌 + 组件 + 全部 14 个页面迁到设�
 
 | 日期 | 变更内容 | 影响的计划项 | 处理 |
 |---|---|---|---|
+| 2026-12-18 | P48 续整理 v7：继续复核 v6 的 agent_v5 新样本，剔除 `v5-N113`（冠纹守宫类）/`v5-N024`/`v5-N119`，将 `v5-N013`、`v5-N004`、`v5-N134`、`v5-N115` 从 normal 纠正为 shedding（`v5-N133` 因与近重复组冲突整组丢弃）；产出 `gecko-state-v7` 247 张（train 115/58、valid 24/13、test 24/13），校验通过。v7 测试集：v5/v6 0.9730、v4b 0.9189、v7 候选 0.8919、v2 0.6757 | P48-B 继续收口 / P48-C 候选评估 | 最新数据集用 v7；默认模型仍 v2、临时页仍用 v4b；新增 `ml/build_state_dataset_v7.py` 与 `data/state-dataset-v7-curation.csv`；见规格 §10 |
 | 2026-12-18 | P48 续整理 v6：人工复核 v5 test/valid，剔除 9 张非目标 / 标签不清晰图（`col-S2-27`、`col-S3-24`、`col-S2-33`、`col-S4-07`、`col-S4-22`、`col-S4-34`、`col-S5-29`、`v5-N103`、`v5-N126`），继承视频 ID 防泄漏分组；产出 `gecko-state-v6` 251 张（train 119/56、valid 26/12、test 26/12），校验通过。v6 测试集：v5 0.9474、v4b 0.9211、v6 候选 0.8158、v2 0.6316 | P48-B 收口 / P48-C 候选评估 | 最新数据集用 v6；默认模型仍 v2、临时页仍用 v4b；新增 `ml/build_state_dataset_v6.py` 与 `data/state-dataset-v6-curation.csv`；见规格 §9 |
 | 2026-12-18 | P48 续整理 v5：人工复核 v4 的 v2 来源子集，剔除 45 张非目标/不清晰图与 7 张不清晰采集图，新增 86 张人工复核采集候选（normal 79/shedding 7）；分组加入 Bilibili 视频 ID 修复 4 个视频跨 split 泄漏；产出 `gecko-state-v5` 260 张（train 124/58、valid 26/13、test 26/13），校验通过。候选模型 v5 测试 0.7692、v5a 0.6667，均未超过 v4b 的 0.8462（v2 0.641） | P48-B 继续 / P48-C 候选对比 | 默认模型仍为 v2、临时页仍用 v4b；v5 作为下一轮继续复核与训练数据基线；新增 `ml/build_state_dataset_v5.py` 与 `data/state-dataset-v5-curation.csv`；见规格 §8 |
 | 2026-12-18 | 项目目录清理：删除 `.tmp` 中 7.2 GB Qwen2.5-VL 实验权重、HF/torch/CI wheel 缓存、旧验证临时产物；删除 `.work` 自建 CLIP 模型（580.7 MB）与审计临时文件；清理 `.ruff_cache` / `.mypy_cache` / `__pycache__` / `.coverage` / `.expo`。保留 `.tmp/p30_key.txt`、`.tmp/idf.bat`、演示截图（`self*`/`selfdemo`）、数据集与模型、`.venv`、`node_modules`、`.work/accuracy-test`（临时检测页与用户上传照片）、`.work/poster`（非本次产物） | 无计划变更，仅目录整理 | `.tmp` 约 8.48 GB → 38 MB；`.work` 自建临时文件清空；工作区仍保留 5 份既有未提交文档差异；清理不涉及 L1 原始数据与已入库文件 |
