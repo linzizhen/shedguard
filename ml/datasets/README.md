@@ -1,0 +1,67 @@
+# ml/datasets 数据集总索引
+
+> 这里存放 `ml/` 离线训练与评估用的数据集（L3 派生层，图片均不入 Git；本 README 与 `data/state-dataset-v4-curation.csv` 等人工资产例外）。
+> 权威数据资产总账见 [`docs/data-inventory.md`](../../docs/data-inventory.md)，当前主线与结论见 [`docs/plan.md`](../../docs/plan.md) §4 与 [`docs/specs/2026-12-18-dataset-v4-design.md`](../../docs/specs/2026-12-18-dataset-v4-design.md)。
+
+## 当前用哪个
+
+- **训练 / 评估蜕皮状态分类器：只用 `gecko-state-v4/`。**
+- 训练 / 更新守宫检测器：用 `gecko-det/`（单类别 `gecko` 框，YOLO 格式）。
+- `gecko-state/`、`gecko-state-v2/`、`gecko-state-v3/` 是历史版本，**不要用于新训练或汇报新指标**；保留用于追溯与复现旧模型。
+
+## 文件夹一览
+
+| 文件夹 | 内容 | 规模 | 状态 | 说明 |
+|---|---|---|---|---|
+| `gecko-det/` | 守宫检测数据集（YOLO segmentation/bbox 转换后的单类 `gecko`） | 1120 图 / 1124 框（train 659、valid 349、test 112） | ✅ 现行检测器训练集 | `train/ valid/ test/` 下为 `images/` + `labels/`，根目录 `dataset.yaml` + `stats.json` |
+| `gecko-state/` | 状态分类 **v1**（gecko1 原始派生） | 1120 图：normal 845 / shedding 275 | ❌ 已作废 | v2 完全覆盖；仅作历史基线，不要训练 |
+| `gecko-state-v2/` | 状态分类 **v2**（v1 + 88 张人工复核网络图） | 1208 图：train 575/172、valid 258/91、test 80/32 | ⚠️ 历史 / 旧默认模型训练集 | 存在跨划分近重复、38 张病伤图混入 normal、大量非目标物种与物种-标签混杂；**当前默认部署模型仍是 v2 训练产物，但不再作为新数据集基线** |
+| `gecko-state-v3/` | 状态分类 **v3**（v2 + 298 张弱模型硬门控伪标签） | 1506 图：train 627/418、valid 258/91、test 80/32 | 🧪 实验，未部署 | 弱模型标签导致精确率下降（正常日约每 10 天误报 1 次）；不要使用 |
+| `gecko-state-v4/` | 状态分类 **v4（P48 清理版）** | **244 图**：train 99/73、valid 21/15、test 21/15 | ✅ **当前推荐数据集（候选模型 v4b 用）** | 只保留豹纹 / 肥尾守宫；按 base/SHA-256/dHash ≤ 8 分组去重、分组隔离划分；剔除 abnormal / 非目标物种；`manifest.csv` + `stats.json` + `dataset_card.md` + `README.md`；详见 `gecko-state-v4/README.md` |
+
+## 各状态数据集的文件布局
+
+`gecko-state*` 数据集结构一致：
+
+```text
+gecko-state-v4/
+├── train/{normal,shedding}/*.jpg
+├── valid/{normal,shedding}/*.jpg
+├── test/{normal,shedding}/*.jpg
+├── manifest.csv      # v4 有：逐图来源、标签来源、分组、尺寸、dHash
+├── labels.json       # 类别顺序 + 输入尺寸（服务端读取）
+├── stats.json        # 数量、数据源、剔除统计、dataset_hash
+├── dataset_card.md   # v4 有：口径、清洗步骤、已知限制
+└── README.md
+```
+
+## 数据来源与人工资产（L1，不要删除）
+
+| 路径（相对仓库根） | 说明 | 保护级别 |
+|---|---|---|
+| `data/raw/gecko1/` | Roboflow `gecko_1` 原始导出：1163 图 + 标注，3 类 | 不可再生，只读 |
+| `data/collected/` | 网络 / 视频抓取原图 780 张 | 不可再生，只读 |
+| `data/collected_crops/` | 检测器裁剪 + manifest；`review.csv` 325 条人工复核 | `review.csv` 人工资产入库 |
+| `data/state-dataset-v4-curation.csv` | P48 v4 人工整理清单：264 条候选（v2 目标子集 + 采集人工复核） | 已入库，v4 重建输入 |
+
+## 模型对应关系
+
+| 模型文件 | 训练数据集 | 状态 |
+|---|---|---|
+| `ml/models/gecko-det.onnx` | `gecko-det` | 现行检测器 |
+| `ml/models/gecko-state-v2.onnx` | `gecko-state-v2` | **当前默认部署**（`SHEDGUARD_STATE_MODEL` 未切换） |
+| `ml/models/gecko-state-v3.onnx` | `gecko-state-v3` | 实验，未部署 |
+| `ml/models/gecko-state-v4b.onnx` | `gecko-state-v4` | **P48 候选**：v4 干净测试集 0.8611（v2 同集 0.7222）；临时检测页已用；待用户真实照片确认后决定是否切默认 |
+
+## 重建命令
+
+```powershell
+# 检测集
+.\.venv\Scripts\python.exe ml\prepare_detection_dataset.py
+# 状态分类 v4（唯一推荐；读取 data/state-dataset-v4-curation.csv）
+.\.venv\Scripts\python.exe ml\build_state_dataset_v4.py
+# 训练 v4b 候选（其余参数见 ml/README.md）
+.\.venv\Scripts\python.exe ml\train_state_classifier.py --name gecko-state-v4b --dataset ml\datasets\gecko-state-v4 --arch resnet18 --epochs 30 --augment strong --label-smoothing 0.05 --weight-decay 0.0005 --freeze-backbone
+```
+
+> 数据集与模型均在 `.gitignore` 中，仓库只保留构建脚本、人工清单与文档；换机后按上述命令从 L1 资产重建。不要删除 `data/raw/gecko1/`、`data/collected/`、`data/collected_crops/review.csv` 与 `data/state-dataset-v4-curation.csv`。

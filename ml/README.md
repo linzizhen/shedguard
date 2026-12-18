@@ -236,7 +236,7 @@ $env:TORCH_HOME=".tmp\torch"; $env:MPLCONFIGDIR=".tmp\mpl"; $env:TEMP=".tmp"; $e
 .\.venv\Scripts\python.exe ml\train_state_classifier.py --name gecko-state-v4b --dataset ml\datasets\gecko-state-v4 --arch resnet18 --epochs 30 --augment strong --label-smoothing 0.05 --weight-decay 0.0005 --freeze-backbone
 ```
 
-`gecko-state-v4`：244 张（train 99 normal / 73 shedding、valid 21/15、test 21/15），来源为 v2 目标子集 93 张 + 采集裁剪图人工复核 151 张；按 base / SHA-256 / dHash ≤ 8 分组去重，禁止同组跨 split；剔除病伤、非目标物种与标签冲突组；`manifest.csv` / `stats.json` / `dataset_card.md` 使用相对路径。
+`gecko-state-v4`：244 张（train 99 normal / 73 shedding、valid 21/15、test 21/15），来源为 v2 目标子集 93 张 + 采集裁剪图人工复核 151 张；按 base / SHA-256 / dHash ≤ 8 分组去重，禁止同组跨 split；剔除病伤、非目标物种与标签冲突组；`manifest.csv` / `stats.json` / `dataset_card.md` 使用相对路径。数据集目录总索引见 [`ml/datasets/README.md`](datasets/README.md)，v4 目录内另有 `README.md` 快速说明与 `verification.json`（完整性校验：244 张、0 重复 / 近重复 ≤8、hash 一致）。
 
 | 模型 | v4 干净测试集（36 张） | normal P / R | shedding P / R | valid 准确率 |
 |---|---|---|---|---|

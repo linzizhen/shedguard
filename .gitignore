@@ -65,7 +65,8 @@ captures/
 !app/assets/**
 
 # ---- 机器学习产物 ----
-ml/datasets/
+ml/datasets/*
+!ml/datasets/README.md
 ml/runs/
 ml/models/
 runs/
