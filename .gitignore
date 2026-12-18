@@ -41,6 +41,7 @@ dist/
 data/*
 !data/state-dataset-v4-curation.csv
 !data/state-dataset-v5-curation.csv
+!data/state-dataset-v6-curation.csv
 !data/collected_crops/
 data/collected_crops/*
 !data/collected_crops/review.csv
