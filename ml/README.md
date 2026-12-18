@@ -250,6 +250,30 @@ $env:TORCH_HOME=".tmp\torch"; $env:MPLCONFIGDIR=".tmp\mpl"; $env:TEMP=".tmp"; $e
 - **默认部署仍为 `gecko-state-v2`**（未改 `SHEDGUARD_STATE_MODEL`）；v4b 需用户用真实饲养箱照片确认后再决定切换。真实机位数据仍为 0（P48-D）。
 - `ml/train_state_classifier.py` 新增 `--augment strong`、`--label-smoothing`、`--weight-decay`、`--freeze-backbone` 选项；summary 内路径改为相对路径。ONNX 导出在本机沙箱下会因清理 `ml/models/` 临时外部权重目录报 `PermissionError`，导出步骤需完整权限（训练本身无需）。
 
+### P48 续整理：gecko-state-v5（2026-12-18）
+
+v4 进一步审计发现 Bilibili 同一视频多帧跨 split 泄漏（4 个视频），且 v2 来源中仍混入 CLIP 误判的变色龙 / 野生壁虎等非目标图。v5 处理：
+
+- 人工复核 v4 的 93 张 v2 来源图，剔除 45 张非目标 / 不清晰 / 带水印图（保留 50 张：normal 15 / shedding 35）；
+- 剔除 7 张不清晰采集图，从剩余 319 张未复核采集候选经 CLIP + 人工拼图复核新增 86 张（normal 79 / shedding 7）；
+- 分组新增 Bilibili 视频 ID：同视频帧归同组，丢弃 1 个标签混合视频组（`BV1dW411o7zD`）；按组分层重划 train/valid/test；
+- 产物 `ml/datasets/gecko-state-v5/`：**260 张**（train 124/58、valid 26/13、test 26/13），`manifest.csv` / `stats.json` / `dataset_card.md` / `verification.json`；无 SHA 重复、无跨 split 视频泄漏、无标签冲突；人工清单 `data/state-dataset-v5-curation.csv`。
+
+```powershell
+.\.venv\Scripts\python.exe ml\build_state_dataset_v5.py
+.\.venv\Scripts\python.exe ml\train_state_classifier.py --name gecko-state-v5 --dataset ml\datasets\gecko-state-v5 --arch resnet18 --epochs 30 --augment strong --label-smoothing 0.05 --weight-decay 0.0005 --freeze-backbone
+.\.venv\Scripts\python.exe ml\train_state_classifier.py --name gecko-state-v5a --dataset ml\datasets\gecko-state-v5 --arch resnet18 --epochs 30 --augment strong --label-smoothing 0.05 --weight-decay 0.0005
+```
+
+| 模型 | v5 干净测试集（39 张） | normal 召回 / shedding 召回 |
+|---|---|---|
+| v4b（现有最佳候选，未用 v5 训练） | **0.8462** | 0.808 / 0.923 |
+| v5（强增强 + 冻骨干） | 0.7692 | 0.808 / 0.692 |
+| v5a（强增强非冻结） | 0.6667 | 0.846 / 0.308 |
+| v2（旧默认） | 0.6410 | 0.538 / 0.846 |
+
+结论：v5 数据集在物种纯度、视频级防泄漏与样本量上优于 v4，但新增 86 张人工复核标签仍可能含噪声、正常样本偏多，v5 / v5a 候选未超过 v4b；**默认模型仍为 v2，临时检测页仍用 v4b，v5 作为下一轮继续复核与训练的数据基线**。细节见 `docs/specs/2026-12-18-dataset-v4-design.md` §8。
+
 ## 已知限制
 
 这些限制对两个模型都成立：
