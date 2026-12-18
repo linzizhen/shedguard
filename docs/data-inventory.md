@@ -30,14 +30,17 @@
 | `ml/datasets/gecko-state-v2/` | 状态分类集 **v2** = v1 + 88 张人工复核网络图 | 1208 图（train 575/172、valid 258/91、test 80/32）；`labels.json` + `stats.json` | L3 | ✅ 是（`build_state_dataset_v2.py`） | **当前默认部署模型训练集**；已知存在跨划分近重复、病伤图、非目标物种与物种-标签混杂，P48 起不再作为清洗目标 |
 | `ml/datasets/gecko-state-v3/` | 状态分类集 **v3** = v2 + 298 张置信度硬门控网络图 | 1506 图（train 627/418、valid 258/91、test 80/32）；`labels.json` + `stats.json` | L3 | ✅ 是（`build_state_dataset_v3.py`） | **实验版，未部署** |
 | `ml/datasets/gecko-state-v4/` | 状态分类集 **v4（P48 清理版）** = v2 目标物种子集 93 + 采集人工复核 151；只保留豹纹 / 肥尾守宫、去重分组隔离、剔除 abnormal 与非目标物种 | 244 图（train 99/73、valid 21/15、test 21/15）；`labels.json` + `stats.json` + `manifest.csv` + `dataset_card.md` + `README.md` + `verification.json` | L3 | ✅ 是（`ml/build_state_dataset_v4.py` 读取 `data/state-dataset-v4-curation.csv`） | 上一版候选；完整性校验通过；v4b 候选模型（v4 干净测试集 0.8611）；保留作对比，视频级分组不完善 |
-| `ml/datasets/gecko-state-v5/` | 状态分类集 **v5（P48 续整理版）** = v4 剔除 45 张非目标 / 不清晰 v2 图、7 张不清晰采集图 + 新增 86 张人工复核采集候选；增加 Bilibili 视频 ID 分组 | 260 图（train 124/58、valid 26/13、test 26/13）；`labels.json` + `stats.json` + `manifest.csv` + `dataset_card.md` + `README.md` + `verification.json` | L3 | ✅ 是（`ml/build_state_dataset_v5.py` 读取 `data/state-dataset-v5-curation.csv`） | **最新候选数据集**；校验通过（无 SHA 重复、无跨 split 视频泄漏、无标签冲突组）；v5 / v5a 模型未超过 v4b（v5 测试集 v4b 0.8462 vs v5 0.7692），待继续标签复核与真实数据 |
+| `ml/datasets/gecko-state-v5/` | 状态分类集 **v5（P48 续整理版）** = v4 剔除 45 张非目标 / 不清晰 v2 图、7 张不清晰采集图 + 新增 86 张人工复核采集候选；增加 Bilibili 视频 ID 分组 | 260 图（train 124/58、valid 26/13、test 26/13）；`labels.json` + `stats.json` + `manifest.csv` + `dataset_card.md` + `README.md` + `verification.json` | L3 | ✅ 是（`ml/build_state_dataset_v5.py` 读取 `data/state-dataset-v5-curation.csv`） | 上一版续整理；校验通过；v5 模型在 v6 清洗测试集上 0.9474，保留作对比 |
+| `ml/datasets/gecko-state-v6/` | 状态分类集 **v6（P48 续整理 2）** = v5 剔除 9 张确认非目标 / 标签不清晰测试与验证图；继承视频 ID / base / dHash 分组 | 251 图（train 119/56、valid 26/12、test 26/12）；`labels.json` + `stats.json` + `manifest.csv` + `dataset_card.md` + `README.md` + `verification.json` | L3 | ✅ 是（`ml/build_state_dataset_v6.py` 读取 `data/state-dataset-v6-curation.csv`） | **最新数据集**；校验通过（无 SHA 重复、无跨 split 视频泄漏、无标签冲突）；v4b / v5 在 v6 测试集 0.9211 / 0.9474，v6 候选 0.8158；默认模型仍 v2 |
 | `data/state-dataset-v4-curation.csv` | P48 v4 人工整理清单：v2 目标子集 + 采集目标候选人工复核的来源、标签与物种筛查 | 264 条候选记录（经近重复合并与 1 个标签冲突组丢弃后产出 v4 244 张） | **L1 人工** | ❌ 否 | 已入库（`.gitignore` 例外）；v4 构建输入 |
 | `data/state-dataset-v5-curation.csv` | P48 v5 人工整理清单：v4 清单剔除误筛 / 不清晰项 + 新增 86 条采集人工复核 | 298 条候选记录（产出 v5 260 张） | **L1 人工** | ❌ 否 | 已入库（`.gitignore` 例外）；v5 构建输入 |
+| `data/state-dataset-v6-curation.csv` | P48 v6 人工整理清单：v5 清单剔除 9 张非目标 / 标签不清晰图 | 289 条候选记录（产出 v6 251 张） | **L1 人工** | ❌ 否 | 已入库（`.gitignore` 例外）；v6 构建输入 |
 | `ml/models/gecko-det.onnx` | 检测器导出（12.2 MB） | — | L3 | ✅ 是（`train_detector.py`） | 现行 |
 | `ml/models/gecko-state-v2.onnx` + `.labels.json` | 状态分类器 v2 导出（42.7 MB） | — | L3 | ✅ 是（`train_state_classifier.py --name gecko-state-v2`） | **当前默认部署模型**（未切换） |
 | `ml/models/gecko-state-v3.onnx` + `.labels.json` | 状态分类器 v3 导出（42.7 MB） | — | L3 | ✅ 是 | 实验，未部署 |
 | `ml/models/gecko-state-v4b.onnx` + `.labels.json` | P48 候选状态分类器（resnet18，强增强 + 冻结前层），42.7 MB | — | L3 | ✅ 是（`train_state_classifier.py --name gecko-state-v4b --dataset ml/datasets/gecko-state-v4 --augment strong --freeze-backbone ...`） | **当前最佳候选**，临时检测页使用；v5 测试集 0.8462；未替换默认 |
-| `ml/models/gecko-state-v5.onnx` / `v5a.onnx` + `.labels.json` | P48 v5 候选（v5：强增强 + 冻骨干；v5a：强增强非冻结），各 42.7 MB | — | L3 | ✅ 是（`--dataset ml/datasets/gecko-state-v5`） | 实验候选；v5 测试集 0.7692 / 0.6667，未超过 v4b，不切换 |
+| `ml/models/gecko-state-v5.onnx` / `v5a.onnx` + `.labels.json` | P48 v5 候选（v5：强增强 + 冻骨干；v5a：强增强非冻结），各 42.7 MB | — | L3 | ✅ 是（`--dataset ml/datasets/gecko-state-v5`） | 实验候选；v6 清洗测试集 0.9474 / 旧 v5 测试集 0.7692；未切换 |
+| `ml/models/gecko-state-v6.onnx` + `.labels.json` | P48 v6 候选（强增强 + 冻骨干），42.7 MB | — | L3 | ✅ 是（`--dataset ml/datasets/gecko-state-v6`） | 实验候选；v6 测试集 0.8158，未超过 v4b / v5，不切换 |
 | `ml/runs/` | 训练权重与评估记录：`gecko-det/summary.json`、`gecko-state-v2/{summary.json,weights/best.pt}`、`gecko-state-v4*/summary.json`、`robustness/`、`quality-gate/`、`zeroshot/`、`threshold-swap-v2v3.json` | ≈ 180 MB（新增 v4 三个候选权重） | L3 | ✅ 是 | 评估档案，权重可删（onnx 已导出） |
 
 ## 3. 血缘（谁生成谁）
@@ -65,6 +68,7 @@ $env:PYTHONPATH="server\src"
 .\.venv\Scripts\python.exe ml\build_state_dataset_v3.py             # → gecko-state-v3（可选，实验）
 .\.venv\Scripts\python.exe ml\build_state_dataset_v4.py             # → gecko-state-v4（P48，读取 curation 清单）
 .\.venv\Scripts\python.exe ml\build_state_dataset_v5.py             # → gecko-state-v5（P48 续整理，含视频 ID 分组）
+.\.venv\Scripts\python.exe ml\build_state_dataset_v6.py             # → gecko-state-v6（P48 续整理 2，剔除 9 张不清晰 / 非目标图）
 ```
 
 P48-C 候选模型训练（与 v2 同配置基线 / 强增强冻骨干）：
@@ -85,7 +89,8 @@ $env:TORCH_HOME=".tmp\torch"; $env:MPLCONFIGDIR=".tmp\mpl"; $env:TEMP=".tmp"; $e
 | `gecko-state-v2` | **当前默认部署模型训练集** | 测试准确率 0.9286 / 蜕皮召回 0.8125（`ml/README.md` §v2）；P48 审计发现跨划分近重复、38 张 abnormal 病伤图与大量非目标物种，物种与标签混杂；在 v4 干净测试集上准确率仅 0.7222 |
 | `gecko-state-v3` | **实验，未部署** | 弱模型打标导致精确率 0.7838（正常日约每 10 天误报 1 次） |
 | `gecko-state-v4` | **候选数据集（P48）** | 目标物种 244 张（train 99/73、valid 21/15、test 21/15）；`gecko-state-v4b` 在 v4 干净测试集 0.8611（normal P/R 0.944/0.810，shedding P/R 0.778/0.933）；存在视频级跨 split 泄漏，v5 已修复 |
-| `gecko-state-v5` | **最新候选数据集（P48 续整理）** | 260 张（train 124/58、valid 26/13、test 26/13）；人工剔除 v2 非目标 / 不清晰 45 张、采集不清晰 7 张，新增 86 张人工复核；视频 ID 分组无跨 split 泄漏；v4b 在 v5 测试集 0.8462、v5 候选 0.7692、v2 0.641；默认模型仍为 v2、临时页仍为 v4b |
+| `gecko-state-v5` | **上一版候选数据集（P48 续整理）** | 260 张（train 124/58、valid 26/13、test 26/13）；人工剔除 v2 非目标 / 不清晰 45 张、采集不清晰 7 张，新增 86 张人工复核；视频 ID 分组无跨 split 泄漏 |
+| `gecko-state-v6` | **最新数据集（P48 续整理 2）** | 251 张（train 119/56、valid 26/12、test 26/12）；在 v5 基础剔除 9 张确认非目标 / 标签不清晰 test/valid 图；校验通过；v6 测试集：v5 0.9474、v4b 0.9211、v6 候选 0.8158、v2 0.6316；默认模型仍为 v2 |
 | 外部「蜕皮 - v2」Roboflow 包 | **不采纳** | 审计为 `gecko1` 的重复导出：1135 源图 100% 重合，极限新增 9 张，且含 3105 个重复文件、1803 个空标签、`gecko-abnormal` 为疾病/外伤标注 |
 
 ## 6. 保护清单（删前必须确认）
@@ -95,6 +100,7 @@ $env:TORCH_HOME=".tmp\torch"; $env:MPLCONFIGDIR=".tmp\mpl"; $env:TEMP=".tmp"; $e
 - `data/collected_crops/review.csv`：325 条人工判定（唯一的人工标注资产，且已入库 Git）
 - `data/state-dataset-v4-curation.csv`：P48 人工整理清单（264 条候选记录，已入库；v4 重建依赖）
 - `data/state-dataset-v5-curation.csv`：P48 v5 人工整理清单（298 条候选记录，已入库；v5 重建依赖）
+- `data/state-dataset-v6-curation.csv`：P48 v6 人工整理清单（289 条候选记录，已入库；v6 重建依赖）
 
 ## 7. 已知问题
 
