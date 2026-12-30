@@ -5,8 +5,10 @@
 
 ## 当前用哪个
 
-- **最新整理数据集：`gecko-state-v8/`**（固定沿用 v7 的 valid/test，补 12 张未用 Top80 人工复核候选并修正 test 标签；258 张）。
-- **当前干净评估最佳候选模型：`gecko-state-v7.onnx`**（v7 训练集，未训练过 v8 固定 test；v8 test 0.9231，valid 0.8108）；exp03（v7 train）valid 0.8919 / test 0.8974；v8 三个种子模型 test 0.7436–0.8718，未超过 v7；默认部署仍为 v2。
+- **最新实验数据集为 `gecko-state-v10/`**。共 331 张，沿用 v9 验证集和测试集。验证集选中的 v10g-s43 测试判对 28/38，保留 v9g-s44 候选和 v2 默认。详见 [实验记录](../../docs/specs/2026-12-18-dataset-v4-design.md#12-v10-人工审核增量实验)。
+- **人工真值基线：`gecko-state-v9/`**（2026-12-28 用户逐张审完 v8 全部 258 张后构建：37 张改标签，7 张 `drop` 与 2 张 `unsure` 剔除，保留 249 张；每张 train/valid/test 归属与 v8 相同，无跨 split 泄漏）。历史固定划分网图整理版为 `gecko-state-v8/`。
+- **v9 人工真值上的干净候选：`gecko-state-v9g-s44.onnx`**（温和增强 gentle + 人工真值 v9 训练）：v9 test 按服务端 0.6 门槛判对 30/38（FP 4 / FN 3 / unknown 1），优于 v2（25/38，误报 11）与 v7（29/38）；同一张照片经树莓派摄像头翻拍的 10 帧中判蜕皮 10 帧。**尚未切换默认部署（仍 v2）**，待真实饲养箱验证。
+- **v8 固定测试集的历史候选：`gecko-state-v7.onnx`**（v7 训练集，未训练过 v8 固定 test；v8 test 0.9231，valid 0.8108）；exp03（v7 train）valid 0.8919 / test 0.8974；v8 三个种子模型 test 0.7436–0.8718，未超过 v7；默认部署仍为 v2。
 - **v4b / v5 / v6 在 v7/v8 上的分数已被跨版本划分泄漏污染，不可作为模型优劣依据**（v8 起 valid/test 固定）。
 - 训练 / 更新守宫检测器：用 `gecko-det/`（单类别 `gecko` 框，YOLO 格式）。
 - `gecko-state/`、`gecko-state-v2/`、`gecko-state-v3/` 是历史版本，**不要用于新训练或汇报新指标**；`gecko-state-v4/`–`v7/` 保留用于对比迭代过程。
@@ -23,7 +25,8 @@
 | `gecko-state-v5/` | 状态分类 **v5（P48 续整理版）** | 260 图：train 124/58、valid 26/13、test 26/13 | ✅ 候选数据集 | v4 基础上去掉 45 张非目标 / 不清晰 v2 图和 7 张不清晰采集图，新增 86 张人工复核候选；分组加入 Bilibili 视频 ID，禁止同视频跨 split；保留了 9 张后来确认非目标 / 不清晰图 |
 | `gecko-state-v6/` | 状态分类 **v6（P48 续整理 2）** | 251 图：train 119/56、valid 26/12、test 26/12 | ✅ 候选数据集 | v5 基础剔除 9 张确认非目标 / 标签不清晰 test/valid 图；校验通过；v6 测试集 v5 0.9474 / v4b 0.9211 / v6 0.8158 / v2 0.6316 |
 | `gecko-state-v7/` | 状态分类 **v7（P48 续整理 3）** | 247 图：train 115/58、valid 24/13、test 24/13 | ✅ 固定划分基线 | v6 基础继续复核 agent_v5 新样本：剔除 `v5-N113`、`v5-N024`、`v5-N119`；纠正 `v5-N013`、`v5-N004`、`v5-N134`、`v5-N115` 为 shedding；v8 固定沿用其 valid/test |
-| `gecko-state-v8/` | 状态分类 **v8（P48 续整理 4，固定划分）** | 258 图：train 121/61、valid 24/13、test 24/15 | ✅ **最新整理数据集** | 固定沿用 v7 valid；test = v7 test 修正 `v5-N001` 及近重复组为 shedding、剔除 `col-S4-11`、新增 3 张未见 test 候选（`v8-T051`、`v8-T038`、`v8-T018`）；新增 12 张 Top80 人工复核候选（5 shedding / 7 normal）；校验通过；固定 test 干净评估：v7 0.9231、exp03 0.8974、v8 最佳 0.8718 |
+| `gecko-state-v8/` | 状态分类 **v8（P48 续整理 4，固定划分）** | 258 图：train 121/61、valid 24/13、test 24/15 | ✅ **历史固定划分基线** | 固定沿用 v7 valid；test = v7 test 修正 `v5-N001` 及近重复组为 shedding、剔除 `col-S4-11`、新增 3 张未见 test 候选（`v8-T051`、`v8-T038`、`v8-T018`）；新增 12 张 Top80 人工复核候选（5 shedding / 7 normal）；校验通过；固定 test 干净评估：v7 0.9231、exp03 0.8974、v8 最佳 0.8718 |
+| `gecko-state-v10/` | 状态分类 **v10（已审增量）** | 331 图，训练 140/120、验证 25/8、测试 24/14 | 已复测 | `ml/build_state_dataset_v10.py` 读取统一审核表和疑点清单，另存快照；验证集和测试集逐文件沿用 v9 |
 
 ## 各状态数据集的文件布局
 
@@ -64,7 +67,9 @@ gecko-state-v4/
 | `ml/models/gecko-state-v4b.onnx` | `gecko-state-v4` | 历史候选；**跨版本对比分数因旧划分泄漏失效**，勿引用 |
 | `ml/models/gecko-state-v5.onnx` / `v5a.onnx` | `gecko-state-v5` | 历史候选；跨版本泄漏导致旧对比虚高，勿引用 |
 | `ml/models/gecko-state-v6.onnx` | `gecko-state-v6` | 历史候选；跨版本泄漏导致旧对比虚高，勿引用 |
-| `ml/models/gecko-state-v7.onnx` | `gecko-state-v7` | **当前干净评估最佳候选**：v8 固定 test 0.9231（36/39）、valid 0.8108；exp03（v7 train）valid 0.8919 / test 0.8974；未替换默认 |
+| `ml/models/gecko-state-v7.onnx` | `gecko-state-v7` | **v8 固定测试集的历史候选**：v8 固定 test 0.9231（36/39）、valid 0.8108；exp03（v7 train）valid 0.8919 / test 0.8974；未替换默认 |
+| `ml/models/gecko-state-v9g-s44.onnx` | `gecko-state-v9` | 保留候选，固定测试判对 30/38 |
+| `ml/models/gecko-state-v10g-s43.onnx` | `gecko-state-v10` | 验证集选中，固定测试判对 28/38，未部署 |
 
 ## 重建命令
 
