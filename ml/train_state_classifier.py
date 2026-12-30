@@ -91,6 +91,20 @@ def build_transforms(imgsz: int, augment: str = "baseline") -> tuple[Any, Any]:
                 transforms.RandomErasing(p=0.15, scale=(0.02, 0.12), ratio=(0.5, 2.0)),
             ]
         )
+    elif augment == "gentle":
+        # 保留整只守宫与边缘翘皮的弱增强：不随机裁掉局部，减少把小面积蜕皮裁没造成的漏报。
+        train_transform = transforms.Compose(
+            [
+                transforms.Resize((imgsz, imgsz)),
+                transforms.RandomHorizontalFlip(),
+                transforms.RandomRotation(10),
+                transforms.ColorJitter(
+                    brightness=0.2, contrast=0.2, saturation=0.15, hue=0.02
+                ),
+                transforms.ToTensor(),
+                normalize,
+            ]
+        )
     else:
         train_transform = transforms.Compose(
             [
@@ -226,13 +240,16 @@ def parse_args() -> argparse.Namespace:
         default=str(DATASET_ROOT),
         help="数据集根目录（含 labels.json 与 train/valid/test），默认 ml/datasets/gecko-state",
     )
-    parser.add_argument("--device", default="", help="留空自动选择；也可显式指定 cpu / 0")
+    parser.add_argument(
+        "--device", default="", help="留空自动选择；也可显式指定 cpu / 0"
+    )
     parser.add_argument(
         "--augment",
         default="baseline",
-        choices=["baseline", "strong"],
-        help="训练增强：baseline 保持旧行为；strong 增加旋转/模糊/更强色彩扰动与随机擦除",
+        choices=["baseline", "strong", "gentle"],
+        help="baseline 沿用原配方，strong 使用强增强，gentle 整图缩放并轻微扰动色彩",
     )
+    parser.add_argument("--seed", type=int, default=SEED, help="随机种子（默认 42）")
     parser.add_argument("--label-smoothing", type=float, default=0.0)
     parser.add_argument("--weight-decay", type=float, default=1e-4)
     parser.add_argument(
@@ -248,9 +265,11 @@ def main() -> None:
     global DATASET_ROOT
     DATASET_ROOT = Path(args.dataset)
     if not (DATASET_ROOT / "labels.json").is_file():
-        raise SystemExit(f"数据集不存在: {DATASET_ROOT}，先跑 ml/build_state_dataset.py")
+        raise SystemExit(
+            f"数据集不存在: {DATASET_ROOT}，先跑 ml/build_state_dataset.py"
+        )
 
-    torch.manual_seed(SEED)
+    torch.manual_seed(args.seed)
     labels = read_labels()
     class_count = len(labels)
 
@@ -261,9 +280,7 @@ def main() -> None:
         raise SystemExit("训练集或测试集为空")
 
     device = torch.device(
-        args.device
-        if args.device
-        else ("cuda" if torch.cuda.is_available() else "cpu")
+        args.device if args.device else ("cuda" if torch.cuda.is_available() else "cpu")
     )
     train_transform, eval_transform = build_transforms(args.imgsz, augment=args.augment)
     train_loader = DataLoader(
@@ -353,7 +370,7 @@ def main() -> None:
         "label_smoothing": args.label_smoothing,
         "augment": args.augment,
         "freeze_backbone": bool(args.freeze_backbone),
-        "seed": SEED,
+        "seed": args.seed,
         "device": str(device),
         "labels": list(labels),
         "sizes": {
